@@ -35,7 +35,7 @@ import android.widget.TextView;
  */
 final class Overlay {
     static volatile boolean active;
-    private static final int PW = 236;   // panel width in dp
+    private static final int PW = 220;   // panel width in dp
     private static volatile Overlay inst;
 
     /** Switch on in Settings and permission granted. */
@@ -79,9 +79,9 @@ final class Overlay {
     private MiniMap mini;
     private boolean flightTab;
     private static boolean miniView = true, hideTabs = false, big = false;
-    private HeadIcon bBig;
+    private TextView bBig;
     private LinearLayout tabsRow, segRow;
-    private HeadIcon bHide;
+    private TextView bHide;
     private LinearLayout telemCard;
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
@@ -149,47 +149,6 @@ final class Overlay {
         h.post(new Runnable() { @Override public void run() { build(); } });
     }
 
-    /** Round header button with a drawn glyph (no font dependency). */
-    private static class HeadIcon extends View {
-        static final int EXPAND = 0, SHRINK = 1, UP = 2, DOWN = 3, MINUS = 4;
-        private int kind;
-        private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
-        HeadIcon(Context c, int kind) {
-            super(c);
-            this.kind = kind;
-            setBackground(Ui.ripple(c, Ui.FIELD, Ui.STROKE, 13));
-            pt.setStyle(Paint.Style.STROKE); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
-            pt.setColor(Ui.TXT);
-        }
-        void set(int k) { if (k != kind) { kind = k; invalidate(); } }
-        private void ln(Canvas c, float w, float x1, float y1, float x2, float y2) { c.drawLine(w * x1, w * y1, w * x2, w * y2, pt); }
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth();
-            pt.setStrokeWidth(w * 0.075f);
-            switch (kind) {
-                case EXPAND:
-                    ln(c, w, .32f, .68f, .68f, .32f);
-                    ln(c, w, .68f, .32f, .68f, .5f); ln(c, w, .68f, .32f, .5f, .32f);
-                    ln(c, w, .32f, .68f, .32f, .5f); ln(c, w, .32f, .68f, .5f, .68f);
-                    break;
-                case SHRINK:
-                    ln(c, w, .7f, .3f, .53f, .47f);
-                    ln(c, w, .53f, .47f, .53f, .3f); ln(c, w, .53f, .47f, .7f, .47f);
-                    ln(c, w, .3f, .7f, .47f, .53f);
-                    ln(c, w, .47f, .53f, .47f, .7f); ln(c, w, .47f, .53f, .3f, .53f);
-                    break;
-                case UP:
-                    ln(c, w, .3f, .6f, .5f, .4f); ln(c, w, .5f, .4f, .7f, .6f);
-                    break;
-                case DOWN:
-                    ln(c, w, .3f, .4f, .5f, .6f); ln(c, w, .5f, .6f, .7f, .4f);
-                    break;
-                default:
-                    ln(c, w, .3f, .5f, .7f, .5f);
-            }
-        }
-    }
-
     void hide() {
         h.post(new Runnable() {
             @Override public void run() {
@@ -210,20 +169,20 @@ final class Overlay {
     // ---------- build ----------
     private Button small(String text, int kind) {
         Button b = Ui.button(ctx, text, kind);
-        b.setTextSize(12);
-        b.setMinHeight(dp(34));
-        b.setMinimumHeight(dp(34));
+        b.setTextSize(11);
+        b.setMinHeight(dp(30));
+        b.setMinimumHeight(dp(30));
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setPadding(dp(2), 0, dp(2), 0);
-        b.setLayoutParams(new LinearLayout.LayoutParams(0, dp(34), 1f));
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, dp(30), 1f));
         b.setSingleLine(true);
         return b;
     }
 
     private LinearLayout.LayoutParams weight() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        p.leftMargin = dp(3); p.rightMargin = dp(3);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        p.leftMargin = dp(1); p.rightMargin = dp(1);
         return p;
     }
 
@@ -272,8 +231,8 @@ final class Overlay {
 
             panel = new LinearLayout(ctx);
             panel.setOrientation(LinearLayout.VERTICAL);
-            panel.setPadding(dp(10), dp(6), dp(10), dp(10));
-            panel.setBackground(Ui.shape(ctx, 0xEE012C33, Ui.STROKE, 16));
+            panel.setPadding(dp(6), dp(2), dp(6), dp(6));
+            panel.setBackground(Ui.shape(ctx, 0xEB012C33, Ui.STROKE, 12));
 
             LinearLayout head = new LinearLayout(ctx);
             head.setOrientation(LinearLayout.HORIZONTAL);
@@ -281,12 +240,12 @@ final class Overlay {
             TextView title = new TextView(ctx);
             title.setText("ATC");
             title.setPadding(dp(2), 0, dp(6), 0);
-            title.setTextSize(13);
+            title.setTextSize(11);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setTextColor(Ui.CYAN);
             title.setGravity(Gravity.CENTER_VERTICAL);
             title.setOnTouchListener(dragger);
-            head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)));
+            head.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)));
             statusView = new TextView(ctx);
             statusView.setTextSize(10);
             statusView.setTextColor(Ui.DIM);
@@ -294,30 +253,46 @@ final class Overlay {
             statusView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             statusView.setGravity(Gravity.CENTER_VERTICAL);
             statusView.setOnTouchListener(dragger);
-            head.addView(statusView, new LinearLayout.LayoutParams(0, dp(26), 1f));
-            HeadIcon min = new HeadIcon(ctx, HeadIcon.MINUS);
+            head.addView(statusView, new LinearLayout.LayoutParams(0, dp(24), 1f));
+            TextView min = new TextView(ctx);
+            min.setText("–");
+            min.setTextSize(16);
+            min.setTextColor(Ui.TXT);
+            min.setGravity(Gravity.CENTER);
+            min.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
             min.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { autoExpanded = false; setExpanded(false); }
             });
-            bHide = new HeadIcon(ctx, HeadIcon.UP);
+            bHide = new TextView(ctx);
+            bHide.setTextSize(13);
+            bHide.setTextColor(Ui.TXT);
+            bHide.setGravity(Gravity.CENTER);
+            bHide.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
             bHide.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { hideTabs = !hideTabs; refresh(); }
             });
-            bBig = new HeadIcon(ctx, HeadIcon.EXPAND);
+            bBig = new TextView(ctx);
+            bBig.setTextSize(13);
+            bBig.setTextColor(Ui.TXT);
+            bBig.setGravity(Gravity.CENTER);
+            bBig.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
             bBig.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { toggleBig(); }
             });
-            head.addView(bBig, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            LinearLayout.LayoutParams hb2 = new LinearLayout.LayoutParams(dp(26), dp(26)); hb2.leftMargin = dp(6);
-            head.addView(bHide, hb2);
-            LinearLayout.LayoutParams hb3 = new LinearLayout.LayoutParams(dp(26), dp(26)); hb3.leftMargin = dp(6);
-            head.addView(min, hb3);
+            LinearLayout.LayoutParams hbp = new LinearLayout.LayoutParams(dp(28), dp(22));
+            hbp.rightMargin = dp(4);
+            head.addView(bBig, hbp);
+            LinearLayout.LayoutParams hbp2 = new LinearLayout.LayoutParams(dp(28), dp(22));
+            hbp2.rightMargin = dp(4);
+            head.addView(bHide, hbp2);
+            head.addView(min, new LinearLayout.LayoutParams(dp(28), dp(22)));
             panel.addView(head);
 
             LinearLayout tabs = new LinearLayout(ctx);
             tabsRow = tabs;
             tabs.setOrientation(LinearLayout.HORIZONTAL);
-            tabs.setPadding(0, 0, 0, 0);
+            tabs.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 8));
+            tabs.setPadding(dp(2), dp(2), dp(2), dp(2));
             tabRadio = new Button(ctx); tabFlight = new Button(ctx);
             View.OnClickListener tl = new View.OnClickListener() {
                 @Override public void onClick(View v) { flightTab = v == tabFlight; refresh(); if (flightTab) updateFlight(); }
@@ -327,13 +302,13 @@ final class Overlay {
                 tb.setMinHeight(0); tb.setMinimumHeight(0); tb.setMinWidth(0); tb.setMinimumWidth(0);
                 tb.setPadding(0, 0, 0, 0); tb.setStateListAnimator(null);
                 tb.setOnClickListener(tl);
-                tabs.addView(tb, new LinearLayout.LayoutParams(0, dp(28), 1f));
+                tabs.addView(tb, new LinearLayout.LayoutParams(0, dp(26), 1f));
             }
             tabRadio.setText(Api.t(ctx, "Radio", "Rádio"));
             tabFlight.setText(Api.t(ctx, "Flight", "Voo"));
             LinearLayout.LayoutParams tbp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            tbp.topMargin = dp(4); tbp.bottomMargin = dp(6);
+            tbp.topMargin = dp(2); tbp.bottomMargin = dp(3);
             panel.addView(tabs, tbp);
 
             alertView = new TextView(ctx);
@@ -404,7 +379,7 @@ final class Overlay {
             msgCard.addView(msgRow);
             LinearLayout.LayoutParams mcp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            mcp.topMargin = dp(6);
+            mcp.topMargin = dp(3);
             panel.addView(msgCard, mcp);
 
             // 2x2 grid, always visible: buttons that do not fit the flight phase are dimmed and inactive.
@@ -460,8 +435,8 @@ final class Overlay {
                 rb.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                 rb.setPadding(dp(8), 0, dp(8), 0);
                 rb.setTextSize(12);
-                LinearLayout.LayoutParams lpr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
-                lpr.topMargin = dp(4);
+                LinearLayout.LayoutParams lpr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30));
+                lpr.topMargin = dp(2);
                 reqGrid.addView(rb, lpr);
             }
             noProc = new TextView(ctx);
@@ -482,7 +457,7 @@ final class Overlay {
             reqGrid.addView(altRow, arp);
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rp.topMargin = dp(6);
+            rp.topMargin = dp(3);
             reqGrid.setVisibility(View.GONE);
 
             // ATIS view: replaces the request grid while open (keeps the panel the same height)
@@ -521,7 +496,7 @@ final class Overlay {
             atisBox.setVisibility(View.GONE);
             LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            abp.topMargin = dp(6);
+            abp.topMargin = dp(3);
 
             // Emergency (Mayday): two taps, the second within 4 s; once declared the same button cancels it.
             bEmerg = small("Mayday", Ui.DANGER);
@@ -550,18 +525,18 @@ final class Overlay {
             bAtis.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleAtis(); } });
             LinearLayout emRow = new LinearLayout(ctx);
             emRow.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams emw = new LinearLayout.LayoutParams(0, dp(34), 1f);
-            emw.leftMargin = dp(3);
-            LinearLayout.LayoutParams atw = new LinearLayout.LayoutParams(0, dp(34), 1f);
-            atw.leftMargin = dp(3); atw.rightMargin = dp(3);
-            LinearLayout.LayoutParams pw = new LinearLayout.LayoutParams(0, dp(34), 1f);
-            pw.rightMargin = dp(3);
+            LinearLayout.LayoutParams emw = new LinearLayout.LayoutParams(0, dp(30), 1.1f);
+            emw.leftMargin = dp(1);
+            LinearLayout.LayoutParams atw = new LinearLayout.LayoutParams(0, dp(30), 1f);
+            atw.leftMargin = dp(1);
+            LinearLayout.LayoutParams pw = new LinearLayout.LayoutParams(0, dp(30), 1.6f);
+            pw.rightMargin = dp(1);
             emRow.addView(bProc, pw);
             emRow.addView(bAtis, atw);
             emRow.addView(bEmerg, emw);
             LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            ep.topMargin = dp(6);
+            ep.topMargin = dp(3);
             evView = new TextView(ctx);
             evView.setTextSize(10);
             evView.setTextColor(0xFFFFB020);
@@ -598,7 +573,7 @@ final class Overlay {
             chatIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             chatIn.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             chatIn.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(200) });
-            chatIn.setPadding(dp(10), 0, dp(10), 0);
+            chatIn.setPadding(dp(6), 0, dp(6), 0);
             chatIn.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
             chatIn.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent e) {
@@ -612,7 +587,7 @@ final class Overlay {
                     return false;
                 }
             });
-            chatRow.addView(chatIn, new LinearLayout.LayoutParams(0, dp(34), 1f));
+            chatRow.addView(chatIn, new LinearLayout.LayoutParams(0, dp(30), 1f));
             // push-to-talk: hold to record (max 20 s), release to send; only with Voice on in Settings and the mic permission
             micBtn = new View(ctx) {
                 private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -644,8 +619,8 @@ final class Overlay {
                 }
             });
             if (Mic.available(ctx)) {
-                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(34), dp(34));
-                mp.leftMargin = dp(4);
+                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                mp.leftMargin = dp(3);
                 chatRow.addView(micBtn, mp);
             }
             android.widget.Button replayBtn = new android.widget.Button(ctx);
@@ -656,15 +631,11 @@ final class Overlay {
             replayBtn.setMinimumWidth(0);
             replayBtn.setMinHeight(0); replayBtn.setMinimumHeight(0);
             replayBtn.setPadding(0, 0, 0, 0);
-            replayBtn.setAllCaps(false);
-            replayBtn.setStateListAnimator(null);
-            replayBtn.setTextColor(Ui.CYAN);
-            replayBtn.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
             replayBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { PilotService.replayLastVoice(ctx); }
             });
-            LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(dp(34), dp(34));
-            rbp.leftMargin = dp(4);
+            LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            rbp.leftMargin = dp(3);
             chatRow.addView(replayBtn, rbp);
             // send symbol: a paper plane drawn on a canvas (no text, no emoji font dependency)
             sendBtn = new View(ctx) {
@@ -689,8 +660,8 @@ final class Overlay {
             sendBtn.setBackground(Ui.ripple(ctx, Ui.CYAN, Ui.CYAN, 10));
             sendBtn.setContentDescription(Api.t(ctx, "Send", "Enviar"));
             sendBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendChat(); } });
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(34), dp(34));
-            sp.leftMargin = dp(4);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            sp.leftMargin = dp(3);
             chatRow.addView(sendBtn, sp);
             LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -795,7 +766,7 @@ final class Overlay {
 
     /** Panel width: normal 220 dp, or ~90% of the screen when enlarged. */
     private int panelW(DisplayMetrics dm) {
-        return big ? Math.max(dp(PW), Math.min(dp(400), Math.round(dm.widthPixels * 0.9f))) : dp(PW);
+        return big ? Math.max(dp(PW), Math.round(dm.widthPixels * 0.9f)) : dp(PW);
     }
 
     /** Switch between the compact panel and the large one (radio log, later checklists). */
@@ -970,7 +941,7 @@ final class Overlay {
             col.addView(hd); col.addView(tx);
             row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rl.topMargin = dp(6);
+            rl.topMargin = dp(3);
             logList.addView(row, rl);
         }
         logScroll.setVisibility(es.isEmpty() ? View.GONE : View.VISIBLE);
@@ -978,13 +949,8 @@ final class Overlay {
     }
 
     private void tabStyle(Button b, boolean on) {
-        // underline tab: accent text with a 2 dp bar, inactive ones dim with a faint baseline
-        android.graphics.drawable.GradientDrawable line = new android.graphics.drawable.GradientDrawable();
-        line.setColor(on ? Ui.CYAN : 0x331E7480);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] { line });
-        ld.setLayerInset(0, 0, dp(26), 0, 0);
-        b.setBackground(ld);
-        b.setTextColor(on ? Ui.CYAN : Ui.DIM);
+        b.setBackground(on ? Ui.shape(ctx, 0xFF1E7480, 0xFF1E7480, 6) : null);
+        b.setTextColor(on ? Ui.TXT : Ui.DIM);
     }
 
     private void setExpanded(boolean e) {
@@ -1037,8 +1003,8 @@ final class Overlay {
         radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
         flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
-        bBig.set(big ? HeadIcon.SHRINK : HeadIcon.EXPAND);
-        bHide.set(hideTabs ? HeadIcon.DOWN : HeadIcon.UP);
+        bBig.setText(big ? "\u2921" : "\u2922");
+        bHide.setText(hideTabs ? "\u2304" : "\u2303");
         tabsRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
         segRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
         boolean showMini = flightTab && miniView;
@@ -1072,9 +1038,6 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
         bEmerg.setEnabled(!reqBusy);
         bEmerg.setText(PilotService.emergency ? Api.t(ctx, "Cancel", "Cancelar")
                 : emergArmed ? Api.t(ctx, "Confirm?", "Confirmar?") : "Mayday");
-        boolean hot = PilotService.emergency || emergArmed;   // outlined red at rest, solid red once armed / declared
-        bEmerg.setBackground(hot ? Ui.ripple(ctx, Ui.RED, 0, 12) : Ui.ripple(ctx, 0x22E5584D, Ui.RED, 12));
-        bEmerg.setTextColor(hot ? 0xFFFFFFFF : Ui.RED);
         updateFreqUi();
         String st = statusMsg;
         if (st.isEmpty() && !PilotService.contact.isEmpty()) st = Api.t(ctx, "Controller: ", "Controlador: ") + PilotService.contact;
@@ -1360,15 +1323,15 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
         row.setGravity(Gravity.CENTER_VERTICAL);
         bFqAll = small(Api.t(ctx, "ALL", "TODOS"), Ui.SECONDARY);
         bFqAll.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setFreq(""); } });
-        bFqDn = small("\u2039", Ui.SECONDARY); bFqDn.setTextSize(18);
+        bFqDn = small("\u2039", Ui.SECONDARY);
         bFqDn.setOnTouchListener(stepTouch(-1));
-        bFqUp = small("\u203A", Ui.SECONDARY); bFqUp.setTextSize(18);
+        bFqUp = small("\u203A", Ui.SECONDARY);
         bFqUp.setOnTouchListener(stepTouch(1));
         freqIn = new EditText(ctx);
         freqIn.setHint(Api.t(ctx, "FREQ (all)", "FREQ (todas)"));
         freqIn.setHintTextColor(Ui.DIM);
         freqIn.setTextColor(Ui.TXT);
-        freqIn.setTextSize(16);
+        freqIn.setTextSize(12);
         freqIn.setGravity(Gravity.CENTER);
         freqIn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         freqIn.setSingleLine(true);
@@ -1389,19 +1352,19 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
                 return false;
             }
         });
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        bp.rightMargin = dp(4);
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(44), dp(34));
-        ap.rightMargin = dp(4);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        bp.rightMargin = dp(2);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(40), dp(30));
+        ap.rightMargin = dp(2);
         row.addView(bFqAll, ap);
         row.addView(bFqDn, bp);
-        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        fp.rightMargin = dp(4);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        fp.rightMargin = dp(2);
         row.addView(freqIn, fp);
-        row.addView(bFqUp, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        row.addView(bFqUp, new LinearLayout.LayoutParams(dp(30), dp(30)));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rp.topMargin = dp(6);
+        rp.topMargin = dp(3);
         panel.addView(row, rp);
 
         quickRow = new LinearLayout(ctx);
@@ -1409,7 +1372,7 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
         quickRow.setVisibility(View.GONE);
         LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        qp.topMargin = dp(6);
+        qp.topMargin = dp(3);
         panel.addView(quickRow, qp);
         PilotService.freq = Api.prefs(ctx).getString("freq", "");
     }
@@ -1460,9 +1423,7 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
         }
         quickRow.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
         for (int i = 0; i < quickRow.getChildCount(); i++) {
-            Button qb = (Button) quickRow.getChildAt(i);
-            boolean sel = qb.getText().toString().endsWith(PilotService.freq) && !PilotService.freq.isEmpty();
-            Ui.kind(ctx, qb, sel ? Ui.PRIMARY : Ui.SECONDARY);
+            quickRow.getChildAt(i).setAlpha(((Button) quickRow.getChildAt(i)).getText().toString().endsWith(PilotService.freq) && !PilotService.freq.isEmpty() ? 1f : 0.75f);
         }
     }
 

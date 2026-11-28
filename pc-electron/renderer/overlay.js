@@ -188,7 +188,6 @@
     grid.style.display = !atisOpen && S.offers.length ? "" : "none";
     bCl.textContent = T("Climb", "Subir"); bDe.textContent = T("Descend", "Descer");
     altRow.style.display = !atisOpen && S.air ? "" : "none";
-    bE.classList.toggle("hot", !!(S.emergency || S.armed));
     bE.textContent = S.emergency ? T("Cancel Mayday", "Cancelar Mayday") : S.armed ? T("Confirm Mayday", "Confirmar Mayday") : T("Emergency ×2", "Emergência ×2");
     bA.textContent = atisOpen ? T("Back", "Voltar") : "ATIS" + (S.atis && S.atis.letter ? " " + S.atis.letter : "");
     atisWrap.style.display = atisOpen ? "" : "none";
