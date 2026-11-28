@@ -11,6 +11,8 @@ fs.writeFileSync(out + "/app.js", patch(R + "/app.js", [
   ["../assets/", "assets/"],
   ['["udp", t("Aerofly on this PC", "Aerofly neste PC")], ', ""],
   ['" PC"', '" iOS"'],
+  [" (opens in your browser)", ""],
+  [" (abre no navegador)", ""],
 ]));
 fs.writeFileSync(out + "/app.css", patch(R + "/app.css", [["../assets/", "assets/"]]));
 for (const f of ["overlay.js", "overlay.css"]) fs.copyFileSync(R + "/" + f, out + "/" + f);
