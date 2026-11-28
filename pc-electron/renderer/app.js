@@ -92,7 +92,22 @@
   function pilotScreen() {
     const f = cfg.flight, inputs = {};
     const locked = () => st.running;
-    const fld = (k, en, pt) => { const i = h("input", { value: f[k] || "", autocomplete: "off", spellcheck: "false", oninput: () => { f[k] = i.value; window.afc.setFlight({ [k]: i.value }); } }); inputs[k] = i; return [h("label", {}, t(en, pt)), i]; };
+    const sv = id => h("b", { id }, "");
+    const strip = h("div", { class: "card fstrip" },
+      h("div", { class: "fs-row" }, h("span", { class: "fs-ap", id: "fsDep" }, "----"),
+        h("div", { class: "fs-mid" }, h("span", { class: "dim small", id: "fsCs" }, ""),
+          h("div", { class: "fs-line" }, h("span", { class: "fs-dot" }), h("span", { class: "fs-dash" }), h("span", { class: "fs-plane", innerHTML: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>' }), h("span", { class: "fs-dot end" })),
+          h("span", { class: "dim small", id: "fsInfo" }, "")),
+        h("span", { class: "fs-ap r", id: "fsArr" }, "----")),
+      h("div", { class: "fs-row fs-rw" }, h("span", { id: "fsRd" }, ""), h("span", { id: "fsRa", class: "r" }, "")));
+    const updStrip = () => {
+      const g = id => strip.querySelector("#" + id), U = k => String(f[k] || "").trim().toUpperCase();
+      g("fsDep").textContent = U("dep") || "----"; g("fsArr").textContent = U("arr") || "----"; g("fsCs").textContent = U("callsign");
+      const cr = parseInt(f.cruise, 10), fl = cr > 0 ? "FL" + String(Math.floor(cr / 100)).padStart(3, "0") : "";
+      g("fsInfo").textContent = fl + (fl && U("model") ? " \u2022 " : "") + U("model");
+      g("fsRd").textContent = U("deprwy") ? "RWY  " + U("deprwy") : ""; g("fsRa").textContent = U("arrrwy") ? "RWY  " + U("arrrwy") : "";
+    };
+    const fld = (k, en, pt) => { const i = h("input", { value: f[k] || "", autocomplete: "off", spellcheck: "false", oninput: () => { f[k] = i.value; window.afc.setFlight({ [k]: i.value }); updStrip(); } }); inputs[k] = i; return [h("label", {}, t(en, pt)), i]; };
     const sbMsg = h("div", { class: "note" });
     const sbBtn = h("button", { class: "wide", onclick: async () => {
       if (!cfg.simbrief) { sbMsg.textContent = t("Enter your SimBrief username or ID in Settings first.", "Digite seu usuário ou ID do SimBrief em Configurações primeiro."); return; }
@@ -100,7 +115,7 @@
       if (p.error) { sbMsg.textContent = { net: t("No connection to SimBrief.", "Sem conexão com o SimBrief."), user: t("SimBrief user not found.", "Usuário do SimBrief não encontrado."), noplan: t("No flight plan found.", "Nenhum plano de voo encontrado."), bad: t("Unreadable answer.", "Resposta ilegível.") }[p.error]; return; }
       const set = { callsign: p.callsign, dep: p.dep, arr: p.arr, deprwy: p.depRwy, arrrwy: p.arrRwy, model: p.model, livery: p.reg || undefined, cruise: p.cruise, route: p.route };
       for (const k in set) { if (set[k]) { f[k] = set[k]; inputs[k].value = set[k]; } }
-      window.afc.setFlight(f); cfg.sbRoute = { dep: p.dep }; sbMsg.textContent = t("Imported ", "Importado ") + p.dep + " → " + p.arr + " (" + p.points.length + " " + t("waypoints", "pontos") + ")";
+      window.afc.setFlight(f); updStrip(); cfg.sbRoute = { dep: p.dep }; sbMsg.textContent = t("Imported ", "Importado ") + p.dep + " → " + p.arr + " (" + p.points.length + " " + t("waypoints", "pontos") + ")";
     } }, t("Import from SimBrief", "Importar do SimBrief"));
     const go_ = h("button", { class: "primary wide" });
     go_.addEventListener("click", async () => {
@@ -117,13 +132,14 @@
     statusEls = { go_, inputs, rows, msgs, sbBtn, locked };
     root.append(
       h("button", { class: "back", onclick: () => go("start") }, "← " + t("Back", "Voltar")),
-      card(t("Flight", "Voo"), FIELDS.flatMap(x => fld(...x)), sbBtn, sbMsg),
-      go_,
+      sbBtn, sbMsg, strip,
+      card(t("Flight", "Voo"), FIELDS.flatMap(x => fld(...x))),
       h("div", { style: "height:12px" }),
       card(t("Status", "Status"), kv("run", "State", "Estado"), kv("sim", "Sim link", "Link do sim"), kv("srv", "Server", "Servidor"), kv("up", "Uploads", "Envios"), kv("ph", "Phase", "Fase"), kv("eta", "ETA", "ETA"), kv("fpm", "Landing rate", "Razão de pouso"), kv("key", "Key", "Chave"), kv("raw", "Last sim data", "Último dado do sim")),
       card(t("ATC messages", "Mensagens do ATC"), msgs),
-      h("button", { class: "wide", onclick: () => window.afc.open("map") }, t("Open map", "Abrir mapa")),
+      h("div", { class: "pinbar" }, h("button", { class: "mapbtn", onclick: () => window.afc.open("map") }, t("Map", "Mapa")), go_),
     );
+    updStrip();
     rows.key.textContent = cfg.key;
     paint();
   }

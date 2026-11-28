@@ -1207,7 +1207,13 @@ public class MainActivity extends Activity {
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setGravity(Gravity.CENTER);
         mid.addView(stripCs);
-        mid.addView(Ui.icon(this, Ui.ICON_PLANE, Ui.CYAN, 18));
+        android.widget.FrameLayout rt = new android.widget.FrameLayout(this);
+        rt.addView(new RouteLine(this), new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 22)));
+        View pl = Ui.icon(this, Ui.ICON_PLANE, Ui.CYAN, 18);
+        pl.setRotation(90f);   // icon points up; route runs departure -> destination (left to right)
+        rt.addView(pl, new android.widget.FrameLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18), Gravity.CENTER));
+        mid.addView(rt, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 22)));
         mid.addView(stripInfo);
         sr.addView(stripDep, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         sr.addView(mid, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1263,7 +1269,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ps = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
         act.addView(map, pm);
         act.addView(startStop, ps);
-        root.addView(act, Ui.lp(this, 16));
 
         LinearLayout sc = section(root, "Status");
         statusHead = text("", 16, true);
@@ -1277,8 +1282,31 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
-        setContentView(nav(Ui.withBackground(this, sv, R.drawable.bg_pilot), 1));
+        // Map / Start Flight stay pinned above the bottom nav while the form scrolls
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        act.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 10));
+        page.addView(act, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(nav(Ui.withBackground(this, page, R.drawable.bg_pilot), 1));
         startTicker();
+    }
+
+    /** Dashed departure -> arrival line with end dots. */
+    private static class RouteLine extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        RouteLine(android.content.Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight() / 2f, r = Ui.dp(getContext(), 4), st = Ui.dp(getContext(), 1.5f);
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(st);
+            p.setColor(Ui.CYAN); p.setAlpha(150);
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{Ui.dp(getContext(), 5), Ui.dp(getContext(), 4)}, 0));
+            cv.drawLine(r * 2, h, w - r * 2, h, p);
+            p.setPathEffect(null); p.setAlpha(255);
+            cv.drawCircle(r, h, r - st / 2, p);
+            p.setStyle(android.graphics.Paint.Style.FILL); p.setColor(Ui.GREEN);
+            cv.drawCircle(w - r, h, r, p);
+        }
     }
 
     private EditText[] extra;
