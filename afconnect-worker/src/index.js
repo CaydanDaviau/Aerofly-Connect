@@ -840,7 +840,7 @@ export class Hub {
 
   // type given: only a staffed position that can answer it counts (COVER chain); no type: any position of the airport.
   humanCovers(c, apt, type) {
-    const ok = t => secOf(t) === secOf(c) && t.pos !== "APT" && (!type || !COVER[type] || COVER[type].includes(t.pos || "TWR"));
+    const ok = t => secOf(t) === secOf(c) && t.pos !== "APT";   // any staffed role at an airport keeps the auto-ATC out of its frequencies
     // In flight (tracking, climb, descent) a role only covers aircraft inside its own airspace (CTR: its radius); farther out the auto-ATC answers.
     const air = c.pos.phase === "air" && (!type || type === "climb" || type === "descent");
     const inAsp = t => {
@@ -1081,7 +1081,7 @@ export class Hub {
       const d = haversineMi(lat, lon, pos.latitude, pos.longitude);
       if (d <= rad) {
         const callsign = normCallsign(c.plan.callsign ?? pos.callsign);
-        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), distance_miles: Math.round(d * 10) / 10 });
+        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(c.bot ? (c.nick ? { nick: c.nick } : {}) : this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), distance_miles: Math.round(d * 10) / 10 });
       }
     }
     // one symbol per airport; its staffed roles are listed in `positions`
@@ -1308,13 +1308,14 @@ export class Hub {
       const cc = this.clients.get(k) || (b.s.mode === "wait" ? null : { bot: true, plan: botPlan(b), pos: botPos(b, now), sec: b.def.sec || "expert", member: b.def.sec === "net", st: { gr: {} } });
       if (cc && cc.pos && cc.st) {   // which controllers of the airports involved cover this flight right now
         const s = b.s, o = s.leg === 0 ? b.def.dep : b.def.arr, d = s.leg === 0 ? b.def.arr : b.def.dep;
-        b.h = { gnd: this.humanCovers(cc, o, "taxi"), twr: this.humanCovers(cc, o, "takeoff"), air: this.humanCovers(cc, o, "climb") || this.humanCovers(cc, d, "descent"), dst: this.humanCovers(cc, d, "descent"), land: this.humanCovers(cc, d, "land"), gr: cc.st.gr, alt: cc.st.alt ? cc.st.alt.ft : null };
+        b.h = { gnd: true, twr: true,   // bots always ask and wait, like pilots (a human strip or the auto-ATC answers)
+           air: this.humanCovers(cc, o, "climb") || this.humanCovers(cc, d, "descent"), dst: this.humanCovers(cc, d, "descent"), land: true, gr: cc.st.gr, alt: cc.st.alt ? cc.st.alt.ft : null };
       } else b.h = null;
       if (botAdvance(b, now, env) === "done") { this.dropBot(id); this.botSaved = 0; continue; }
       if (b.s.mode === "wait") { this.clients.delete(k); continue; }
       let c = this.clients.get(k);
       if (!c) this.clients.set(k, c = { bot: true, botId: id, lang: "en", plan: {}, route: null, assigned: null, sec: b.def.sec || "expert", member: b.def.sec === "net", st: { gr: {}, ph: null, at: 0, lat: 0, lon: 0, grace: now + GRACE_MS, calls: {}, viol: {}, landedAt: 0, landRwy: "" } });
-      c.plan = botPlan(b); c.pos = botPos(b, now); c.seen = now; c.pos.freq = this.botFreq(c, b);
+      c.plan = botPlan(b); c.nick = b.def.nick || ""; c.pos = botPos(b, now); c.seen = now; c.pos.freq = this.botFreq(c, b);
       if (c.routeLeg !== b.s.leg) {   // the flown route as a purple line when the bot is tapped on the map (same record as a pilot's SimBrief route)
         const o = b.s.leg === 0 ? b.A : b.B, d = b.s.leg === 0 ? b.B : b.A, w = (b.def.wps || []).map(x => [x.lat, x.lon, null, ""]);
         if (b.s.leg === 1) w.reverse();
@@ -1848,7 +1849,7 @@ export class Hub {
       if (!c || !c.pos) return json({ error: "start flying first" }, 404);
       if (!c.pos.freq && !type.startsWith("mayday")) return json({ error: "frequency_required" }, 409);   // an emergency never waits for the radio
       const now = Date.now();
-      if (c.lastReq && now - c.lastReq < 2000) return json({ error: "too many requests" }, 429);
+      if (c.lastReq && now - c.lastReq < 2000 && !c.bot) return json({ error: "too many requests" }, 429);
       c.lastReq = now;
       const plan = c.plan || {};
       const ph = PHRASE[d.lang === "pt" ? "pt" : "en"];
@@ -2221,7 +2222,7 @@ export class Hub {
 
     if (p === "/api/manager/bots") {
       if (request.headers.get("X-Mgr") !== "1") return json({ error: "not_manager" }, 403);
-      if (m === "GET") return json({ bots: [...this.bots.values()].map(b => ({ id: b.id, callsign: b.def.callsign, model: b.def.model, dep: b.def.dep, arr: b.def.arr, loop: !!b.def.loop, landed: b.s.landed, status: botStatus(b) })) });
+      if (m === "GET") return json({ bots: [...this.bots.values()].map(b => ({ id: b.id, callsign: b.def.callsign, nick: b.def.nick || "", model: b.def.model, dep: b.def.dep, arr: b.def.arr, loop: !!b.def.loop, landed: b.s.landed, status: botStatus(b) })) });
       if (m === "DELETE") {
         const sp0 = url.searchParams;
         if (sp0.get("all") === "1") { for (const id of [...this.bots.keys()]) this.dropBot(id); }
@@ -2254,7 +2255,7 @@ export class Hub {
         const model = String(d.model || "B738").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "B738";
         for (let i = 0; i < count; i++) {
           const callsign = count === 1 ? cs0 : mm ? (mm[1] + String(Number(mm[2]) + i).padStart(mm[2].length, "0")).slice(0, 8) : (cs0 + (i + 1)).slice(0, 8);
-          const id = ++this.botSeq, def = { callsign, model, dep, arr, cruise, wps, loop: d.loop !== false, turn: Math.max(0, Math.min(7200, Number(d.turn) || 300)), sec: d.sec === "net" ? "net" : "expert", dep_rwy: drw, arr_rwy: arw };
+          const id = ++this.botSeq, def = { callsign, nick: String(d.nick || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 20), model, dep, arr, cruise, wps, loop: d.loop !== false, turn: Math.max(0, Math.min(7200, Number(d.turn) || 300)), sec: d.sec === "net" ? "net" : "expert", dep_rwy: drw, arr_rwy: arw };
           let G = null;
           if (ga && gb) {
             const x = groundFor(ga, ia, drw, usedAt.get(dep) || new Set()), y = x && groundFor(gb, ib, arw, usedAt.get(arr) || new Set());

@@ -59,6 +59,7 @@ T("bot can be added to the private network", [...hub.bots.values()].some(x => x.
 // autonomous without humans
 hub.towers.clear(); await call("DELETE", "/api/manager/bots?all=1", null, M);
 await call("POST", "/api/manager/bots", { callsign: "AUT1", model: "A320", dep: "AAAA", arr: "BBBB", dep_rwy: "09", arr_rwy: "09", cruise: "FL200", turn: 60, loop: true }, M);
-const a = [...hub.bots.values()][0]; const base2 = Date.now() + 1e8; for (let i = 1; i <= 1500; i++) hub.advanceBots(base2 + i * 2000);
+const a = [...hub.bots.values()][0]; const base2 = Date.now() + 1e8; const realNow = Date.now; for (let i = 1; i <= 1500; i++) { Date.now = () => base2 + i * 2000; hub.advanceBots(base2 + i * 2000); await new Promise(r => setImmediate(r)); }
+Date.now = realNow;
 T("without human controllers it flies by itself and lands", a.s.landed >= 1);
 console.log(fails ? fails + " FAILED" : "all ok"); process.exit(fails ? 1 : 0);

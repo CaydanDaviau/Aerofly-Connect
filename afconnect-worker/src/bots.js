@@ -193,7 +193,8 @@ function stepGround(b, dt, t, env) {
       if (t < s.until) break;
       if (h.twr) {   // a human tower: needs takeoff clearance (or "line up and wait") to enter the runway
         if (!(gr.takeoff > t) && !s.luaw) { ask(s, t, "takeoff"); break; }
-        s.mode = "lineup"; s.path = [g.lineup]; s.pi = 0;
+        if (!lockFree(env, key, t)) break;
+        lockSet(env, key, t + 100_000); s.mode = "lineup"; s.path = [g.lineup]; s.pi = 0;
       } else if (lockFree(env, key, t)) { lockSet(env, key, t + 100_000); s.mode = "lineup"; s.path = [g.lineup]; s.pi = 0; }
       break;
     }

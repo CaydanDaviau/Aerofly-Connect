@@ -28,17 +28,18 @@ const [b1, b2] = [...hub.bots.values()];
 T("ground plan stored (stand, routes, rollout)", b1.G && b1.G.A.out.length > 3 && b1.G.B.in.length > 2 && b1.G.A.inRoll > 800 && store.has("botg:" + b1.id));
 T("two bots use different stands", b1.G.A.ref !== b2.G.A.ref && b1.G.B.ref !== b2.G.B.ref);
 // run 100 min in 2 s reads; record modes, positions, runway overlap
-const base = Date.now(); const phs = new Set(); const seen = new Set(), seq = []; let overlap = 0, offRoad = 0, maxGsTaxi = 0, flew = 0;
+const realNow = Date.now; const base = Date.now(); const phs = new Set(); const seen = new Set(), seq = []; let overlap = 0, offRoad = 0, maxGsTaxi = 0, flew = 0;
 const onRwy = m => m === "lineup" || m === "lined" || m === "roll" || m === "rollout";
-for (let k = 1; k <= 3000; k++) {
-  hub.advanceBots(base + k * 2000);
+for (let k = 1; k <= 5000; k++) {
+  Date.now = () => base + k * 2000; hub.advanceBots(base + k * 2000); await new Promise(r => setImmediate(r));
   const a = [b1, b2].filter(b => b.s.mode !== "wait" && b.s.lat > 9.9 && b.s.lat < 10.1 && b.s.lon < 20.05 && b.s.leg === 0 && ["lineup", "lined", "roll"].includes(b.s.mode));   // two bots on the A runway at once?
   if (a.length > 1) overlap++;
   for (const id of [b1.id, b2.id]) { const q = hub.clients.get("bot:" + id)?.pos; if (q) phs.add(q.phase + (q.phase === "air" ? "" : ":" + (q.ground_speed > 0 ? "moving" : "still"))); }
   for (const b of [b1, b2]) { seen.add(b.s.mode); if (b === b1 && seq[seq.length - 1] !== b.s.mode) seq.push(b.s.mode); if (b.s.mode === "taxi") maxGsTaxi = Math.max(maxGsTaxi, b.s.gs); if (b.s.mode === "fly") flew++; }
 }
+Date.now = realNow;
 T("visits every ground phase", ["park", "push", "taxi", "hold", "lineup", "lined", "roll", "fly", "rollout"].every(m => seen.has(m)));
-T("sequence push>taxi>hold>lineup>lined>roll>fly>rollout>taxi>park>push (second departure from the other airport)", seq.join(">").startsWith("push>taxi>hold>lineup>lined>roll>fly>rollout>taxi>park>push>taxi>hold"));
+T("sequence push>taxi>hold>lineup>lined>roll>fly>rollout>taxi>park>push (second departure from the other airport)", seq.join(">").replace(/^park>/, "").startsWith("push>taxi>hold>lineup>lined>roll>fly>rollout>taxi>park>push>taxi>hold"));
 T("never two bots lined up/rolling on the same runway", overlap === 0);
 T("taxi speed capped", maxGsTaxi <= 18.5);
 T("both bots completed a landing and taxied in", b1.s.landed >= 1 && b2.s.landed >= 1);

@@ -679,7 +679,7 @@ await call("DELETE", "/api/atc/tower?name=SBBR_TWR", null, "ctl");
   // proximity rule still counts towers near the aircraft, so test with only the APP tower 8+ mi away covers nothing for takeoff
   await st("SBBR_GND", "coverage-gnd");
   T("GND staffed: taxi goes to controller", (await R("taxi")).mode === "controller");
-  T("GND only: takeoff is auto (GND cannot clear takeoff)", (await R("takeoff")).mode === "auto");
+  T("GND only: takeoff goes to the controller strip (any staffed role keeps auto-ATC out)", (await R("takeoff")).mode === "controller");
   await call("DELETE", "/api/atc/tower?name=SBBR_GND&holder=coverage-gnd", null, "x");
   await st("SBBR_TWR", "coverage-twr");
   T("TWR staffed covers taxi (next up)", (await R("taxi")).mode === "controller");

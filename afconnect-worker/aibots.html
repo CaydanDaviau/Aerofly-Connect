@@ -20,6 +20,7 @@ button.s{background:transparent;color:var(--acc);border:1px solid var(--stroke)}
 <div class="c"><div class="dim" style="margin-bottom:4px">Add bot(s)</div>
 <div class="g"><div><label>SimBrief username or pilot ID (fills the form from the latest flight plan)</label><input id="sbu" autocomplete="off"></div><div style="display:flex;align-items:flex-end"><button class="s" id="sbi" style="margin:4px 0">Import from SimBrief</button></div></div><div class="msg" id="sbm"></div>
 <div class="g">
+<div><label>Nickname (shown next to the callsign, optional)</label><input id="nk" maxlength="20" placeholder="Ana"></div>
 <div><label>Callsign (a trailing number counts up when adding several)</label><input id="cs" maxlength="8" placeholder="TAM3001"></div>
 <div><label>Aircraft model</label><select id="md"><option>B738</option><option>A320</option><option>A321</option><option>E190</option><option>B77W</option><option>A333</option><option>B789</option><option>AT72</option><option>DH8D</option><option>C172</option></select></div>
 <div><label>Departure (ICAO)</label><input id="dp" maxlength="4" placeholder="SBGR"></div>
@@ -62,7 +63,7 @@ $("sbi").onclick=async()=>{const m=$("sbm");m.className="msg";m.textContent="Imp
  m.textContent="Imported "+j.dep+" > "+j.arr+" ("+j.wps.length+" waypoints"+([...$("md").options].some(o=>o.value===j.model)?"":", model "+j.model+" not in list, kept "+$("md").value)+"). Check the fields, then Add."};
 $("all").onclick=async()=>{if(!confirm("Remove all bots?"))return;await api("DELETE","/api/manager/bots?all=1");load()};
 $("add").onclick=async()=>{const m=$("am");m.className="msg";m.textContent="Adding...";
- const body={callsign:$("cs").value,model:$("md").value,dep:$("dp").value,arr:$("ar").value,dep_rwy:$("drw").value,arr_rwy:$("arw").value,cruise:$("cr").value,turn:+$("tn").value,count:+$("ct").value,sec:$("sc").value,spacing_min:+$("sp").value,wps:$("wp").value,loop:$("lp").checked};
+ const body={callsign:$("cs").value,nick:$("nk").value,model:$("md").value,dep:$("dp").value,arr:$("ar").value,dep_rwy:$("drw").value,arr_rwy:$("arw").value,cruise:$("cr").value,turn:+$("tn").value,count:+$("ct").value,sec:$("sc").value,spacing_min:+$("sp").value,wps:$("wp").value,loop:$("lp").checked};
  const r=await api("POST","/api/manager/bots",body);
  if(r.s!==200){m.className="msg err";m.textContent="Failed: "+(r.j.error||r.s)+(r.j.detail?" ("+r.j.detail+")":"");return}
  m.textContent="Added "+r.j.added+(r.j.warnings&&r.j.warnings.length?". "+r.j.warnings.join(" "):"");load()};
