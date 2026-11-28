@@ -72,7 +72,9 @@
   const cIn = h("input", { maxlength: "200", autocomplete: "off", spellcheck: "false", onfocus: () => window.ov.typing(true), onblur: () => window.ov.typing(false), onkeydown: e => { if (e.key === "Enter") sendChat(); } });
   const bS = h("button", { class: "fix", onclick: sendChat }, "➤"); const cRow = h("div", { class: "row" }, cIn, bS);
   const st = h("div", { class: "st" });
-  const radioPane = h("div", {}, ta, msg, more, ans, grid, altRow, rowEA, atisWrap, pttRow, h("div", { class: "sec", id: "fsec" }), fRow, quick, cRow);
+  const fsecEl = h("div", { class: "sec", id: "fsec" }), colL = h("div", {}), colR = h("div", {});
+  let arranged = false;
+  const radioPane = h("div", {}, ta, msg, more, ans, grid, altRow, rowEA, atisWrap, pttRow, fsecEl, fRow, quick, cRow);
   // Flight tab: telemetry + plan (Flight plan view) or the minimap (Minimap view)
   const tRadio = h("button", { onclick: () => { tab = "radio"; draw(); } }), tFlight = h("button", { onclick: () => { tab = "flight"; draw(); } });
   const tabsRow = h("div", { class: "tabs" }, tRadio, tFlight);
@@ -81,6 +83,12 @@
   const tel = h("div", { class: "tel" }), plan = h("div", { class: "plan" }), mini = h("iframe", { class: "mini" }), link = h("div", { class: "st" });
   const flightPane = h("div", {}, segRow, tel, mini, plan);
   let miniSrc = "";
+  // compact: one column; enlarged: controls on the left, messages / ATIS on the right
+  const arrange = () => {
+    if (!big) radioPane.replaceChildren(ta, msg, more, ans, grid, altRow, rowEA, atisWrap, pttRow, fsecEl, fRow, quick, cRow);
+    else { colL.replaceChildren(grid, altRow, rowEA, pttRow, fsecEl, fRow, quick, cRow); colR.replaceChildren(ta, msg, more, ans, atisWrap); radioPane.replaceChildren(colL, colR); }
+    radioPane.classList.toggle("two", big); arranged = big;
+  };
   const panel = h("div", { class: "panel" }, hd, tabsRow, radioPane, flightPane, st);
   const fsec = panel.querySelector("#fsec");
   const INSTR = /\d|cleared|taxi|hold|climb|descend|squawk|contact|proceed|turn|line up|pushback|autoriz|vire|suba|desça/i;
@@ -205,7 +213,7 @@
     vPlan.textContent = T("Flight plan", "Plano de voo"); vMini.textContent = T("Minimap", "Minimapa");
     vPlan.className = view === "plan" ? "on" : ""; vMini.className = view === "mini" ? "on" : "";
     tabsRow.style.display = hideTabs ? "none" : ""; segRow.style.display = hideTabs || tab !== "flight" ? "none" : "";
-    hideB.textContent = hideTabs ? "⌄" : "⌃"; bigB.textContent = big ? "\u2921" : "\u2922"; panel.classList.toggle("big", big);
+    hideB.textContent = hideTabs ? "⌄" : "⌃"; bigB.textContent = big ? "\u2921" : "\u2922"; panel.classList.toggle("big", big); if (arranged !== big) arrange();
     radioPane.style.display = tab === "radio" ? "" : "none"; flightPane.style.display = tab === "flight" ? "" : "none";
     if (tab === "flight") {
       const t = S.tel, p = S.plan || {}, c = (k, v) => [h("div", {}, h("i", {}, k), h("b", {}, v))];

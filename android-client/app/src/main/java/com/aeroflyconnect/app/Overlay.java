@@ -80,6 +80,8 @@ final class Overlay {
     private boolean flightTab;
     private static boolean miniView = true, hideTabs = false, big = false;
     private TextView bBig;
+    private LinearLayout emRow, freqRow, chatRow, colL, colR;
+    private int arranged = -1;
     private LinearLayout tabsRow, segRow;
     private TextView bHide;
     private LinearLayout telemCard;
@@ -486,7 +488,7 @@ final class Overlay {
                 @Override protected void onMeasure(int w, int hs) {
                     DisplayMetrics dm = new DisplayMetrics();
                     wm.getDefaultDisplay().getRealMetrics(dm);
-                    int cap = Math.max(dp(60), Math.min(dp(110), dm.heightPixels - dp(260)));
+                    int cap = big ? Math.max(dp(110), dm.heightPixels - dp(260)) : Math.max(dp(60), Math.min(dp(110), dm.heightPixels - dp(260)));
                     super.onMeasure(w, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
                 }
             };
@@ -523,7 +525,7 @@ final class Overlay {
             });
             bAtis = small("ATIS", Ui.SECONDARY);
             bAtis.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleAtis(); } });
-            LinearLayout emRow = new LinearLayout(ctx);
+            emRow = new LinearLayout(ctx);
             emRow.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams emw = new LinearLayout.LayoutParams(0, dp(30), 1.1f);
             emw.leftMargin = dp(1);
@@ -561,7 +563,7 @@ final class Overlay {
 
 
             // Pilot -> ATC text: the window only takes focus while the field is being used, so the sim keeps its input otherwise.
-            LinearLayout chatRow = new LinearLayout(ctx);
+            chatRow = new LinearLayout(ctx);
             chatRow.setOrientation(LinearLayout.HORIZONTAL);
             chatRow.setGravity(Gravity.CENTER_VERTICAL);
             chatIn = new EditText(ctx);
@@ -667,6 +669,8 @@ final class Overlay {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             crp.topMargin = dp(4);
             panel.addView(chatRow, crp);
+            colL = new LinearLayout(ctx); colL.setOrientation(LinearLayout.VERTICAL);
+            colR = new LinearLayout(ctx); colR.setOrientation(LinearLayout.VERTICAL);
             panel = mainPanel;
             panel.addView(radioPane);
             buildFlightPane();
@@ -764,9 +768,35 @@ final class Overlay {
     /** Max height of the message area: leaves room for header, buttons and status on this screen. */
     private boolean bigCenter;
 
+    /** Compact: one column in the usual order. Enlarged: controls on the left, message / radio log / ATIS on the right. */
+    private void arrangeRadio() {
+        if (radioPane == null || colL == null || arranged == (big ? 1 : 0)) return;
+        arranged = big ? 1 : 0;
+        View[] all = { logScroll, msgCard, evView, ctxView, emRow, reqGrid, atisBox, freqRow, quickRow, chatRow };
+        for (View v : all) if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+        radioPane.removeAllViews(); colL.removeAllViews(); colR.removeAllViews();
+        logScroll.setMinimumHeight(big ? dp(150) : 0);
+        if (!big) {
+            radioPane.setOrientation(LinearLayout.VERTICAL);
+            for (View v : all) if (v != null) radioPane.addView(v);
+        } else {
+            radioPane.setOrientation(LinearLayout.HORIZONTAL);
+            View[] left = { evView, ctxView, emRow, reqGrid, freqRow, quickRow, chatRow };
+            View[] right = { msgCard, logScroll, atisBox };
+            for (View v : left) if (v != null) colL.addView(v);
+            for (View v : right) if (v != null) colR.addView(v);
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            l.rightMargin = dp(5);
+            LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
+            r.leftMargin = dp(5);
+            radioPane.addView(colL, l);
+            radioPane.addView(colR, r);
+        }
+    }
+
     /** Panel width: normal 220 dp, or ~90% of the screen when enlarged. */
     private int panelW(DisplayMetrics dm) {
-        return big ? Math.max(dp(PW), Math.round(dm.widthPixels * 0.9f)) : dp(PW);
+        return big ? Math.max(dp(PW), Math.min(dp(580), Math.round(dm.widthPixels * 0.72f))) : dp(PW);
     }
 
     /** Switch between the compact panel and the large one (radio log, later checklists). */
@@ -1003,6 +1033,7 @@ final class Overlay {
         radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
         flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
+        arrangeRadio();
         bBig.setText(big ? "\u2921" : "\u2922");
         bHide.setText(hideTabs ? "\u2304" : "\u2303");
         tabsRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
@@ -1319,6 +1350,7 @@ bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ct
 
     private void buildFreqRows() {
         LinearLayout row = new LinearLayout(ctx);
+        freqRow = row;
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         bFqAll = small(Api.t(ctx, "ALL", "TODOS"), Ui.SECONDARY);
