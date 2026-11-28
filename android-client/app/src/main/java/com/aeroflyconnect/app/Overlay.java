@@ -78,7 +78,8 @@ final class Overlay {
     private Button tabRadio, tabFlight, bRepeat;
     private MiniMap mini;
     private boolean flightTab;
-    private static boolean miniView = true, hideTabs = false;
+    private static boolean miniView = true, hideTabs = false, big = false;
+    private TextView bBig;
     private LinearLayout tabsRow, segRow;
     private TextView bHide;
     private LinearLayout telemCard;
@@ -270,9 +271,20 @@ final class Overlay {
             bHide.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { hideTabs = !hideTabs; refresh(); }
             });
+            bBig = new TextView(ctx);
+            bBig.setTextSize(13);
+            bBig.setTextColor(Ui.TXT);
+            bBig.setGravity(Gravity.CENTER);
+            bBig.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
+            bBig.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { toggleBig(); }
+            });
             LinearLayout.LayoutParams hbp = new LinearLayout.LayoutParams(dp(28), dp(22));
             hbp.rightMargin = dp(4);
-            head.addView(bHide, hbp);
+            head.addView(bBig, hbp);
+            LinearLayout.LayoutParams hbp2 = new LinearLayout.LayoutParams(dp(28), dp(22));
+            hbp2.rightMargin = dp(4);
+            head.addView(bHide, hbp2);
             head.addView(min, new LinearLayout.LayoutParams(dp(28), dp(22)));
             panel.addView(head);
 
@@ -703,7 +715,9 @@ final class Overlay {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                    if (moved) {
+                    if (moved && big) {
+                        // enlarged window: the saved compact position stays as it was
+                    } else if (moved) {
                         Api.prefs(ctx).edit().putInt("ov_x", lp.x).putInt("ov_y", lp.y).apply();
                     } else if (v == bubble) {
                         autoExpanded = false;
@@ -733,27 +747,51 @@ final class Overlay {
         int w = dp(34), hh = dp(34);
         if (expanded) {
             // measure the panel ourselves: a wrap-content window gets cut at the screen edge and then reports the cut size
-            w = dp(PW);
+            w = panelW(dm);
+            lp.width = w;
+            panel.getLayoutParams().width = w;
             panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST));
             hh = Math.min(panel.getMeasuredHeight(), dm.heightPixels);
             lp.height = hh;
         }
+        if (big && expanded && bigCenter) { lp.x = (dm.widthPixels - w) / 2; lp.y = Math.max(0, (dm.heightPixels - hh) / 2); bigCenter = false; }
         lp.x = Math.max(0, Math.min(lp.x, dm.widthPixels - w));
         lp.y = Math.max(0, Math.min(lp.y, dm.heightPixels - hh));
         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
     }
 
     /** Max height of the message area: leaves room for header, buttons and status on this screen. */
+    private boolean bigCenter;
+
+    /** Panel width: normal 220 dp, or ~90% of the screen when enlarged. */
+    private int panelW(DisplayMetrics dm) {
+        return big ? Math.max(dp(PW), Math.round(dm.widthPixels * 0.9f)) : dp(PW);
+    }
+
+    /** Switch between the compact panel and the large one (radio log, later checklists). */
+    private void toggleBig() {
+        big = !big;
+        if (big) bigCenter = true;
+        else { lp.x = Api.prefs(ctx).getInt("ov_x", dp(12)); lp.y = Api.prefs(ctx).getInt("ov_y", dp(120)); }
+        endTyping();
+        refresh();
+        clamp();
+        root.post(new Runnable() { @Override public void run() { clamp(); } });
+        h.postDelayed(new Runnable() { @Override public void run() { clamp(); } }, 150);
+    }
+
     private int maxMsgHeight() {
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
+        if (big) return Math.max(dp(80), dm.heightPixels / 4);
         return Math.max(dp(48), Math.min(dp(110), dm.heightPixels - dp(300)));
     }
 
     private int maxLogHeight() {
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
+        if (big) return Math.max(dp(110), dm.heightPixels - dp(260));
         return Math.max(dp(48), Math.min(dp(110), dm.heightPixels - dp(330)));
     }
 
@@ -924,7 +962,8 @@ final class Overlay {
         if (e) h.postDelayed(tick, 1000);
         bubble.setVisibility(e ? View.GONE : View.VISIBLE);
         panel.setVisibility(e ? View.VISIBLE : View.GONE);
-        lp.width = e ? dp(PW) : dp(34);
+        if (e) { DisplayMetrics dm0 = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm0); lp.width = panelW(dm0); panel.getLayoutParams().width = lp.width; if (big) bigCenter = true; }
+        else { lp.width = dp(34); if (big) { lp.x = Api.prefs(ctx).getInt("ov_x", dp(12)); lp.y = Api.prefs(ctx).getInt("ov_y", dp(120)); } }
         lp.height = e ? WindowManager.LayoutParams.WRAP_CONTENT : dp(34);
         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
         root.post(new Runnable() { @Override public void run() { clamp(); } });
@@ -964,6 +1003,7 @@ final class Overlay {
         radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
         flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
+        bBig.setText(big ? "\u2921" : "\u2922");
         bHide.setText(hideTabs ? "\u2304" : "\u2303");
         tabsRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
         segRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);

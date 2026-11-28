@@ -2,7 +2,7 @@
   const root = document.getElementById("root");
   let voiceOn = true; try { voiceOn = localStorage.getItem("afc_voice") !== "0"; } catch (e) {}
   let ptt = null, lastVoice = null, actx = null, rxs = {}, hint = { text: "", until: 0 };
-  let S = null, open = false, autoExp = false, lastPend = "", lastAlert = "", collapseT = null, atisOpen = false, atisWhich = "", atisT = null, holdT = null, held = false, tab = "radio", view = "mini", hideTabs = false;
+  let S = null, open = false, autoExp = false, lastPend = "", lastAlert = "", collapseT = null, atisOpen = false, atisWhich = "", atisT = null, holdT = null, held = false, tab = "radio", view = "mini", hideTabs = false, big = false;
   const T = (en, pt) => (S && S.lang === "pt" ? pt : en);
   function h(tag, a, ...kids) {
     const e = document.createElement(tag);
@@ -26,7 +26,8 @@
   const ct = h("span", { class: "ct" }), minB = h("button", { class: "hd2", onclick: () => { open = false; autoExp = false; draw(); } }, "–");
   const volB = h("button", { class: "hd2", onclick: () => { voiceOn = !voiceOn; try { localStorage.setItem("afc_voice", voiceOn ? "1" : "0"); } catch (e) {} if (!voiceOn) for (const k in rxs) delete rxs[k]; draw(); } }, "");
   const hideB = h("button", { class: "hd2", onclick: () => { hideTabs = !hideTabs; draw(); } }, "⌃");
-  const hd = h("div", { class: "hd" }, h("b", {}, "ATC"), ct, volB, hideB, minB); dragable(hd, null);
+  const bigB = h("button", { class: "hd2 bigb", onclick: () => { big = !big; draw(); } }, "\u2922");
+  const hd = h("div", { class: "hd" }, h("b", {}, "ATC"), ct, volB, bigB, hideB, minB); dragable(hd, null);
   const ta = h("div", { class: "ta" });
   const msg = h("div", { class: "msg" }), more = h("div", { class: "more" });
   const bW = h("button", { class: "ok", onclick: () => S.pending && window.ov.reply(S.pending.id, "wilco") }, "Wilco");
@@ -204,7 +205,7 @@
     vPlan.textContent = T("Flight plan", "Plano de voo"); vMini.textContent = T("Minimap", "Minimapa");
     vPlan.className = view === "plan" ? "on" : ""; vMini.className = view === "mini" ? "on" : "";
     tabsRow.style.display = hideTabs ? "none" : ""; segRow.style.display = hideTabs || tab !== "flight" ? "none" : "";
-    hideB.textContent = hideTabs ? "⌄" : "⌃";
+    hideB.textContent = hideTabs ? "⌄" : "⌃"; bigB.textContent = big ? "\u2921" : "\u2922"; panel.classList.toggle("big", big);
     radioPane.style.display = tab === "radio" ? "" : "none"; flightPane.style.display = tab === "flight" ? "" : "none";
     if (tab === "flight") {
       const t = S.tel, p = S.plan || {}, c = (k, v) => [h("div", {}, h("i", {}, k), h("b", {}, v))];
