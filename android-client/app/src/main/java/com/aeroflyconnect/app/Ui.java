@@ -131,4 +131,162 @@ final class Ui {
         s.setThumbTintList(ColorStateList.valueOf(CYAN));
         s.setProgressBackgroundTintList(ColorStateList.valueOf(0x44FFFFFF));
     }
+
+    // ---------- Redesign kit: line icons, bottom nav, pills, bars ----------
+    static final int ICON_PLANE = 0, ICON_RADAR = 1, ICON_HEADSET = 2, ICON_CAL = 3, ICON_HOME = 4,
+            ICON_PERSON = 5, ICON_GEAR = 6, ICON_DOWNLOAD = 7, ICON_CHECK = 8, ICON_MAP = 9, ICON_CHEVRON = 10;
+
+    /** Line icon drawn on a 24-unit grid. */
+    static final class IconView extends View {
+        private final int type;
+        private int color;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        IconView(Context c, int type, int color) {
+            super(c);
+            this.type = type; this.color = color;
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+        void setColor(int c) { color = c; invalidate(); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float u = Math.min(getWidth(), getHeight()) / 24f;
+            cv.save();
+            cv.translate((getWidth() - 24 * u) / 2f, (getHeight() - 24 * u) / 2f);
+            cv.scale(u, u);
+            p.setColor(color);
+            p.setStrokeWidth(1.8f);
+            android.graphics.Path q = new android.graphics.Path();
+            switch (type) {
+                case ICON_HOME:
+                    q.moveTo(3, 11); q.lineTo(12, 3); q.lineTo(21, 11);
+                    q.moveTo(5.5f, 9.5f); q.lineTo(5.5f, 21); q.lineTo(18.5f, 21); q.lineTo(18.5f, 9.5f);
+                    q.moveTo(10, 21); q.lineTo(10, 15); q.lineTo(14, 15); q.lineTo(14, 21);
+                    cv.drawPath(q, p); break;
+                case ICON_PLANE:
+                    q.moveTo(12, 2); q.lineTo(14, 9); q.lineTo(22, 13); q.lineTo(22, 15); q.lineTo(14, 13);
+                    q.lineTo(13, 19); q.lineTo(16, 21); q.lineTo(16, 22); q.lineTo(12, 21); q.lineTo(8, 22);
+                    q.lineTo(8, 21); q.lineTo(11, 19); q.lineTo(10, 13); q.lineTo(2, 15); q.lineTo(2, 13);
+                    q.lineTo(10, 9); q.close();
+                    cv.drawPath(q, p); break;
+                case ICON_RADAR:
+                    cv.drawCircle(12, 12, 9, p); cv.drawCircle(12, 12, 5, p);
+                    cv.drawLine(12, 12, 18.4f, 5.6f, p);
+                    p.setStyle(android.graphics.Paint.Style.FILL); cv.drawCircle(12, 12, 1.6f, p);
+                    p.setStyle(android.graphics.Paint.Style.STROKE); break;
+                case ICON_HEADSET:
+                    q.addArc(new android.graphics.RectF(4, 3, 20, 19), 180, 180);
+                    cv.drawPath(q, p);
+                    cv.drawRoundRect(new android.graphics.RectF(3.5f, 11.5f, 8, 19), 2, 2, p);
+                    cv.drawRoundRect(new android.graphics.RectF(16, 11.5f, 20.5f, 19), 2, 2, p); break;
+                case ICON_CAL:
+                    cv.drawRoundRect(new android.graphics.RectF(3, 5, 21, 21), 3, 3, p);
+                    cv.drawLine(3, 10, 21, 10, p); cv.drawLine(8, 3, 8, 7, p); cv.drawLine(16, 3, 16, 7, p); break;
+                case ICON_PERSON:
+                    cv.drawCircle(12, 8, 4, p);
+                    q.addArc(new android.graphics.RectF(4, 14, 20, 30), 180, 180);
+                    cv.drawPath(q, p); break;
+                case ICON_GEAR:
+                    cv.drawCircle(12, 12, 3, p); cv.drawCircle(12, 12, 7, p);
+                    for (int i = 0; i < 8; i++) {
+                        double a = i * Math.PI / 4;
+                        cv.drawLine(12 + (float) Math.cos(a) * 7, 12 + (float) Math.sin(a) * 7,
+                                12 + (float) Math.cos(a) * 10, 12 + (float) Math.sin(a) * 10, p);
+                    }
+                    break;
+                case ICON_DOWNLOAD:
+                    cv.drawLine(12, 3, 12, 15, p); cv.drawLine(7, 10.5f, 12, 15.5f, p); cv.drawLine(17, 10.5f, 12, 15.5f, p);
+                    q.moveTo(4, 15); q.lineTo(4, 20); q.lineTo(20, 20); q.lineTo(20, 15);
+                    cv.drawPath(q, p); break;
+                case ICON_CHECK:
+                    p.setStrokeWidth(2.6f);
+                    q.moveTo(5, 12.5f); q.lineTo(10, 17.5f); q.lineTo(19, 7);
+                    cv.drawPath(q, p); break;
+                case ICON_MAP:
+                    q.moveTo(3, 6); q.lineTo(9, 4); q.lineTo(15, 6); q.lineTo(21, 4); q.lineTo(21, 18);
+                    q.lineTo(15, 20); q.lineTo(9, 18); q.lineTo(3, 20); q.close();
+                    q.moveTo(9, 4); q.lineTo(9, 18); q.moveTo(15, 6); q.lineTo(15, 20);
+                    cv.drawPath(q, p); break;
+                default: // chevron
+                    p.setStrokeWidth(2.4f);
+                    q.moveTo(9, 5); q.lineTo(16, 12); q.lineTo(9, 19);
+                    cv.drawPath(q, p);
+            }
+            cv.restore();
+        }
+    }
+
+    static View icon(Context c, int type, int color, int sizeDp) {
+        IconView v = new IconView(c, type, color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return v;
+    }
+
+    /** Rounded tinted tile holding an icon. */
+    static View iconTile(Context c, int type, int tint, int sizeDp) {
+        FrameLayout f = new FrameLayout(c);
+        f.setBackground(shape(c, (tint & 0x00FFFFFF) | 0x33000000, (tint & 0x00FFFFFF) | 0x66000000, 16));
+        IconView v = new IconView(c, type, tint);
+        int in = dp(c, sizeDp * 0.52f);
+        f.addView(v, new FrameLayout.LayoutParams(in, in, android.view.Gravity.CENTER));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return f;
+    }
+
+    /** Rounded pill with a stroke, used for status chips. */
+    static void pill(Context c, TextView t) {
+        t.setBackground(shape(c, 0x66012C33, STROKE, 24));
+        t.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        t.setGravity(android.view.Gravity.CENTER);
+    }
+
+    /** Horizontal progress bar: frac 0..1. */
+    static View bar(Context c, float frac, int color) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setBackground(shape(c, 0x55000000, 0, 4));
+        frac = Math.max(0.03f, Math.min(1f, frac));
+        View fill = new View(c);
+        fill.setBackground(shape(c, color, 0, 4));
+        l.addView(fill, new LinearLayout.LayoutParams(0, dp(c, 8), frac));
+        l.addView(new View(c), new LinearLayout.LayoutParams(0, dp(c, 8), 1f - frac));
+        return l;
+    }
+
+    /** Screen content above a bottom navigation bar. tab: 0 Home, 1 Pilot, 2 Events, 3 Profile, 4 Settings. */
+    static View withNav(Context c, View content, int tab, String[] labels, final View.OnClickListener[] clicks) {
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(content, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout bar = new LinearLayout(c);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(shape(c, 0xF2012026, 0, 0));
+        bar.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        int[] icons = {ICON_HOME, ICON_PLANE, ICON_CAL, ICON_PERSON, ICON_GEAR};
+        for (int i = 0; i < 5; i++) {
+            LinearLayout it = new LinearLayout(c);
+            it.setOrientation(LinearLayout.VERTICAL);
+            it.setGravity(android.view.Gravity.CENTER);
+            it.setPadding(0, dp(c, 6), 0, dp(c, 6));
+            boolean on = i == tab;
+            if (on) it.setBackground(shape(c, 0x334FE3D0, 0, 18));
+            else it.setBackground(ripple(c, 0x00000000, 0, 18));
+            IconView ic = new IconView(c, icons[i], on ? CYAN : DIM);
+            it.addView(ic, new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24)));
+            TextView t = new TextView(c);
+            t.setText(labels[i]);
+            t.setTextSize(11);
+            t.setSingleLine(true);
+            t.setGravity(android.view.Gravity.CENTER);
+            t.setTextColor(on ? CYAN : DIM);
+            if (on) t.setTypeface(Typeface.DEFAULT_BOLD);
+            it.addView(t);
+            it.setOnClickListener(clicks[i]);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = dp(c, 3); lp.rightMargin = dp(c, 3);
+            bar.addView(it, lp);
+        }
+        root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return root;
+    }
 }

@@ -26,6 +26,7 @@ import android.widget.Spinner;
 import android.widget.Toast;
 import android.widget.Switch;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -147,6 +148,68 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Wraps a screen in the bottom navigation bar. */
+    private View nav(View content, int tab) {
+        String[] labels = {Api.t(this, "Home", "Início"), Api.t(this, "Pilot", "Piloto"), Api.t(this, "Events", "Eventos"),
+                Api.t(this, "Profile", "Perfil"), Api.t(this, "Settings", "Ajustes")};
+        View.OnClickListener[] cl = {
+            new View.OnClickListener() { @Override public void onClick(View v) { showStart(); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { showPilot(); } },
+            new View.OnClickListener() { @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "events")); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { showProfile(); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { showSettings(); } }};
+        return Ui.withNav(this, content, tab, labels, cl);
+    }
+
+    /** Screen header: big title, dim subtitle. */
+    private LinearLayout header(String title, String sub, View right) {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.addView(text(title, 26, true));
+        l.addView(dim(sub, 13));
+        h.addView(l, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null) h.addView(right);
+        return h;
+    }
+
+    /** Home grid card: tinted icon tile, chevron, title, description. */
+    private LinearLayout gridCard(int icon, int tint, String title, String sub, View.OnClickListener click) {
+        LinearLayout c = Ui.card(this);
+        c.setBackground(Ui.ripple(this, Ui.CARD, Ui.STROKE, 20));
+        c.setOnClickListener(click);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.iconTile(this, icon, tint, 44));
+        View sp = new View(this);
+        top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(Ui.icon(this, Ui.ICON_CHEVRON, Ui.DIM, 16));
+        c.addView(top);
+        TextView t = text(title, 18, true);
+        t.setPadding(0, pad / 2, 0, 0);
+        c.addView(t);
+        TextView d = dim(sub, 12);
+        d.setPadding(0, pad / 8, 0, 0);
+        c.addView(d);
+        return c;
+    }
+
+    /** Two cards side by side. */
+    private void gridRow(LinearLayout root, View a, View b) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        pa.rightMargin = Ui.dp(this, 7);
+        LinearLayout.LayoutParams pb = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        pb.leftMargin = Ui.dp(this, 7);
+        r.addView(a, pa);
+        r.addView(b, pb);
+        root.addView(r, Ui.lp(this, 14));
+    }
+
     // ---------- Start screen ----------
     private void showStart() {
         stopTicker();
@@ -156,23 +219,28 @@ public class MainActivity extends Activity {
         LinearLayout root = column();
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.drawable.logo);
-        root.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 112), Ui.dp(this, 112)));
-        TextView title = text("AEROFLY CONNECT", 22, true);
-        title.setLetterSpacing(0.12f);
+        TextView info = text("v" + BuildConfig.VERSION_NAME, 12, true);
+        info.setTextColor(Ui.CYAN);
+        info.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        Ui.pill(this, info);
+        root.addView(info, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView title = text("", 28, true);
+        android.text.SpannableString ts = new android.text.SpannableString("AEROFLY CONNECT");
+        ts.setSpan(new android.text.style.ForegroundColorSpan(Ui.CYAN), 8, 15, 0);
+        title.setText(ts);
+        title.setGravity(Gravity.CENTER);
         title.setPadding(0, pad / 2, 0, 0);
         root.addView(title);
-        TextView info = dim("v" + BuildConfig.VERSION_NAME, 12);
-        info.setTextColor(0xFFFFFFFF);
-        info.setPadding(0, pad / 6, 0, pad);
-        root.addView(info);
-
+        TextView subt = dim(Api.t(this, "Live Multiplayer & Virtual ATC Network", "Multiplayer ao vivo e rede ATC virtual"), 14);
+        subt.setGravity(Gravity.CENTER);
+        root.addView(subt);
 
         menuOnline = dim("", 13);
-        menuOnline.setGravity(Gravity.CENTER);
+        menuOnline.setTypeface(Typeface.MONOSPACE);
+        Ui.pill(this, menuOnline);
         menuOnline.setVisibility(View.GONE);
-        root.addView(menuOnline, Ui.lp(this, 10));
+        root.addView(menuOnline, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        ((LinearLayout.LayoutParams) menuOnline.getLayoutParams()).topMargin = Ui.dp(this, 16);
         menuUpd = text("", 14, true);
         menuUpd.setGravity(Gravity.CENTER);
         menuUpd.setTextColor(0xFFFFC107);
@@ -189,39 +257,30 @@ public class MainActivity extends Activity {
         menuCrash.setVisibility(View.GONE);
         root.addView(menuCrash, Ui.lp(this, 12));
 
-        root.addView(menuCard(Api.t(this, "Pilot", "Piloto"),
-                Api.t(this, "Share your position and receive ATC messages", "Compartilhe sua posição e receba mensagens do ATC"),
-                new View.OnClickListener() { @Override public void onClick(View v) { showPilot(); } }), Ui.lp(this, 12));
-        root.addView(menuCard(Api.t(this, "Controller", "Controlador"),
-                Api.t(this, "See the radar and message pilots", "Veja o radar e envie mensagens aos pilotos"),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControllerActivity.class)); }
-                }), Ui.lp(this, 12));
-        root.addView(menuCard(Api.t(this, "Training", "Treino"),
-                Api.t(this, "Practice Tower and Approach with AI traffic", "Pratique Torre e Aproximação com tráfego de IA"),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "train")); }
-                }), Ui.lp(this, 12));
-
-        View evCard = menuCard(Api.t(this, "Events", "Eventos"),
-                Api.t(this, "Scheduled flights and ATC slots: sign up", "Voos e posições ATC agendados: inscreva-se"),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "events")); }
-                });
-        menuEvTitle = (TextView) ((LinearLayout) evCard).getChildAt(0);
+        View cPilot = gridCard(Ui.ICON_PLANE, Ui.CYAN, Api.t(this, "Pilot", "Piloto"),
+                Api.t(this, "Share position & receive ATC clearances", "Compartilhe posição e receba autorizações do ATC"),
+                new View.OnClickListener() { @Override public void onClick(View v) { showPilot(); } });
+        View cCtl = gridCard(Ui.ICON_RADAR, 0xFF4FB4FF, Api.t(this, "Controller", "Controlador"),
+                Api.t(this, "Monitor live radar & vector traffic", "Veja o radar ao vivo e vetore o tráfego"),
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this, ControllerActivity.class)); } });
+        View cTrain = gridCard(Ui.ICON_HEADSET, Ui.AMBER, Api.t(this, "Training", "Treino"),
+                Api.t(this, "Practice Tower & Approach with AI traffic", "Pratique Torre e Aproximação com tráfego IA"),
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "train")); } });
+        View cEv = gridCard(Ui.ICON_CAL, 0xFFB48CFF, Api.t(this, "Events", "Eventos"),
+                Api.t(this, "Scheduled flights & ATC slots: sign up", "Voos e posições ATC agendados: inscreva-se"),
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "events")); } });
+        menuEvTitle = (TextView) ((LinearLayout) cEv).getChildAt(1);
         menuEvBase = menuEvTitle.getText().toString();
-        root.addView(evCard, Ui.lp(this, 12));
+        gridRow(root, cPilot, cCtl);
+        gridRow(root, cTrain, cEv);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.addView(root);
-        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
-        fl.addView(Ui.withBackground(this, sv, R.drawable.bg_start));
-        fl.addView(cornerIcon("\u2699", Api.t(this, "Settings", "Configurações"), Gravity.TOP | Gravity.START, new View.OnClickListener() {
-            @Override public void onClick(View v) { showSettings(); } }));
-        fl.addView(cornerIcon("\uD83D\uDC64", Api.t(this, "Profile", "Perfil"), Gravity.TOP | Gravity.END, new View.OnClickListener() {
-            @Override public void onClick(View v) { showProfile(); } }));
-        setContentView(fl);
+        setContentView(nav(Ui.withBackground(this, sv, R.drawable.bg_start), 0));
         startMenuTick();
     }
 
@@ -277,16 +336,16 @@ public class MainActivity extends Activity {
         final String key = Api.key(this);
         new Thread(new Runnable() {
             @Override public void run() {
-                int n = -1; String latest = "", evs = "";
+                int n = -1, tw = 0; String latest = "", evs = "";
                 try {
                     Api.Resp r = Api.request("GET", "/api/health", null, key);
                     if (r.code < 400) {
                         org.json.JSONObject j = new org.json.JSONObject(r.body);
                         n = j.has("pilots") ? j.optInt("pilots", -1) : j.optInt("active_clients", -1);
-                        latest = j.optString("latest_android", ""); evs = j.optString("ev", "");
+                        latest = j.optString("latest_android", ""); evs = j.optString("ev", ""); tw = j.optInt("towers", 0);
                     }
                 } catch (Exception ignored) { }
-                final int fn = n; final String fl = latest, fev = evs;
+                final int fn = n, ftw = tw; final String fl = latest, fev = evs;
                 ui.post(new Runnable() {
                     @Override public void run() {
                         TextView u = menuUpd;
@@ -306,9 +365,10 @@ public class MainActivity extends Activity {
                         TextView v = menuOnline;
                         if (v == null) return;
                         if (fn < 0) { v.setVisibility(View.GONE); return; }
-                        v.setText("\u25CF " + fn + Api.t(MainActivity.this, fn == 1 ? " pilot flying" : " pilots flying", fn == 1 ? " piloto voando" : " pilotos voando"));
+                        v.setText("\u25CF " + fn + Api.t(MainActivity.this, fn == 1 ? " Pilot Online" : " Pilots Online", fn == 1 ? " Piloto Online" : " Pilotos Online")
+                                + "  \u2022  " + ftw + Api.t(MainActivity.this, " ATC Active", " ATC Ativo"));
                         v.setTextColor(Ui.CYAN);
-                        v.setTypeface(Typeface.DEFAULT_BOLD);
+                        v.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                         v.setVisibility(View.VISIBLE);
                     }
                 });
@@ -331,38 +391,133 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Profile: nickname (server) + flight time + ATC time ----------
+    private LinearLayout statCard(int icon, int tint, String label, TextView value, String sub) {
+        LinearLayout c = Ui.card(this);
+        c.setBackground(Ui.shape(this, Ui.CARD, Ui.STROKE, 18));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView l = dim(label, 13);
+        top.addView(l, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(Ui.icon(this, icon, tint, 20));
+        c.addView(top);
+        value.setTextSize(24);
+        value.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        value.setPadding(0, pad / 3, 0, 0);
+        c.addView(value);
+        c.addView(dim(sub, 12));
+        return c;
+    }
+
     private void showProfile() {
         stopTicker();
+        leaveSettings();
         status = null;
         inSettings = true;   // Back returns to the start screen
         LinearLayout root = column();
-        root.addView(text(Api.t(this, "Profile", "Perfil"), 24, true));
-        LinearLayout card = section(root, Api.t(this, "Pilot / controller", "Piloto / controlador"));
-        final EditText nick = addField(card, Api.t(this, "Nickname", "Apelido"), "", false, false);
+        final TextView rep = text("-- ", 16, true);
+        rep.setTextColor(Ui.CYAN);
+        rep.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        Ui.pill(this, rep);
+        root.addView(header(Api.t(this, "Pilot & ATC Logbook", "Diário de piloto e ATC"), Api.t(this, "Career hours, ratings & conduct", "Horas, níveis e conduta"), rep));
+
+        // nickname card with initials avatar and save-check button
+        LinearLayout nc = Ui.card(this);
+        nc.setOrientation(LinearLayout.HORIZONTAL);
+        nc.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView avatar = text("--", 22, true);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setTextColor(Ui.CYAN);
+        avatar.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        avatar.setBackground(Ui.shape(this, 0x66004854, Ui.STROKE, 18));
+        nc.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)));
+        LinearLayout nl = new LinearLayout(this);
+        nl.setOrientation(LinearLayout.VERTICAL);
+        nl.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        TextView cap = dim(Api.t(this, "CALLSIGN / NICKNAME", "INDICATIVO / APELIDO"), 11);
+        cap.setTypeface(Typeface.DEFAULT_BOLD);
+        cap.setLetterSpacing(0.08f);
+        nl.addView(cap);
+        LinearLayout nrow = new LinearLayout(this);
+        nrow.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText nick = new EditText(this);
+        nick.setSingleLine(true);
+        nick.setTypeface(Typeface.MONOSPACE);
         nick.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(20)});
-        final TextView flight = text("", 18, true), atc = text("", 18, true), flights = text("", 18, true);
-        card.addView(dim(Api.t(this, "Flight time (in the air)", "Tempo de voo (no ar)"), 13));
-        card.addView(flight);
-        card.addView(dim(Api.t(this, "Flights completed", "Voos concluídos"), 13));
-        card.addView(flights);
-        card.addView(dim(Api.t(this, "ATC time (holding a division)", "Tempo de ATC (com uma divisão)"), 13));
-        card.addView(atc);
-        final TextView lands = text("--", 18, true), viols = text("--", 18, true), pgrade = text("--", 18, true), agrade = text("--", 18, true), nextReq = dim("", 13);
-        card.addView(dim(Api.t(this, "Landings", "Pousos"), 13));
-        card.addView(lands);
-        card.addView(dim(Api.t(this, "Conduct score", "Pontuação de conduta"), 13));
-        card.addView(viols);
-        card.addView(dim(Api.t(this, "Pilot grade", "Nível de piloto"), 13));
-        card.addView(pgrade);
-        card.addView(dim(Api.t(this, "Controller grade", "Nível de controlador"), 13));
-        card.addView(agrade);
-        card.addView(nextReq);
-        flight.setText("--"); atc.setText("--"); flights.setText("--");
-        final Button save = Ui.button(this, Api.t(this, "Save nickname", "Salvar apelido"), Ui.PRIMARY);
-        root.addView(save, Ui.lp(this, 12));
+        Ui.field(this, nick);
+        nrow.addView(nick, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final FrameLayout save = new FrameLayout(this);
+        save.setBackground(Ui.ripple(this, Ui.CYAN, 0, 10));
+        save.addView(Ui.icon(this, Ui.ICON_CHECK, Ui.ON_ACCENT, 22), new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
+        sp.leftMargin = Ui.dp(this, 8);
+        nrow.addView(save, sp);
+        nl.addView(nrow);
+        nc.addView(nl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(nc, Ui.lp(this, 16));
+
+        // stat cards
+        final TextView flight = text("--", 24, true), atc = text("--", 24, true), flights = text("--", 24, true), lands = text("--", 24, true);
+        LinearLayout r1 = new LinearLayout(this);
+        r1.addView(statCard(Ui.ICON_PLANE, Ui.CYAN, Api.t(this, "Flight Time", "Tempo de voo"), flight, Api.t(this, "In the air", "No ar")), pw(true));
+        r1.addView(statCard(Ui.ICON_CHECK, 0xFF4FB4FF, Api.t(this, "Completed", "Concluídos"), flights, Api.t(this, "Logged flights", "Voos registrados")), pw(false));
+        root.addView(r1, Ui.lp(this, 14));
+        LinearLayout r2 = new LinearLayout(this);
+        r2.addView(statCard(Ui.ICON_HEADSET, Ui.AMBER, Api.t(this, "ATC Time", "Tempo de ATC"), atc, Api.t(this, "Holding division", "Com uma divisão")), pw(true));
+        r2.addView(statCard(Ui.ICON_PLANE, 0xFFB48CFF, Api.t(this, "Landings", "Pousos"), lands, Api.t(this, "Touchdowns", "Toques")), pw(false));
+        root.addView(r2, Ui.lp(this, 14));
+
+        // rank progression
+        LinearLayout rk = Ui.card(this);
+        rk.addView(Ui.heading(this, Api.t(this, "Rank progression", "Progressão de nível")));
+        LinearLayout pr = new LinearLayout(this);
+        pr.setGravity(Gravity.CENTER_VERTICAL);
+        pr.setPadding(0, pad / 2, 0, 0);
+        pr.addView(text(Api.t(this, "Pilot Grade", "Nível de piloto"), 16, true), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pBadge = text("--", 13, true);
+        pBadge.setTextColor(Ui.CYAN);
+        pBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        pBadge.setBackground(Ui.shape(this, 0x55004854, Ui.CYAN, 14));
+        pBadge.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        pr.addView(pBadge);
+        rk.addView(pr);
+        final LinearLayout pBarBox = new LinearLayout(this);
+        pBarBox.setOrientation(LinearLayout.VERTICAL);
+        pBarBox.addView(Ui.bar(this, 0.03f, Ui.CYAN), Ui.lp(this, 8));
+        rk.addView(pBarBox);
+        LinearLayout pl = new LinearLayout(this);
+        final TextView pLeft = dim("", 12), pRight = dim("", 12);
+        pLeft.setTypeface(Typeface.MONOSPACE); pRight.setTypeface(Typeface.MONOSPACE); pRight.setGravity(Gravity.END);
+        pl.addView(pLeft, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pl.addView(pRight, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f));
+        rk.addView(pl, Ui.lp(this, 6));
+        View div = new View(this);
+        div.setBackgroundColor(0x221E7480);
+        rk.addView(div, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        ((LinearLayout.LayoutParams) div.getLayoutParams()).topMargin = Ui.dp(this, 14);
+        LinearLayout cr = new LinearLayout(this);
+        cr.setGravity(Gravity.CENTER_VERTICAL);
+        cr.setPadding(0, pad / 2, 0, 0);
+        cr.addView(text(Api.t(this, "Controller Grade", "Nível de controlador"), 16, true), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView cBadge = text("--", 13, true);
+        cBadge.setTextColor(0xFF4FB4FF);
+        cBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        cBadge.setBackground(Ui.shape(this, 0x55123C5A, 0xFF4FB4FF, 14));
+        cBadge.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        cr.addView(cBadge);
+        rk.addView(cr);
+        final LinearLayout cBarBox = new LinearLayout(this);
+        cBarBox.setOrientation(LinearLayout.VERTICAL);
+        cBarBox.addView(Ui.bar(this, 0.03f, 0xFF4FB4FF), Ui.lp(this, 8));
+        rk.addView(cBarBox);
+        LinearLayout cl = new LinearLayout(this);
+        final TextView cLeft = dim("", 12), cRight = dim("", 12);
+        cLeft.setTypeface(Typeface.MONOSPACE); cRight.setTypeface(Typeface.MONOSPACE); cRight.setGravity(Gravity.END);
+        cl.addView(cLeft, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cl.addView(cRight, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rk.addView(cl, Ui.lp(this, 6));
+        root.addView(rk, Ui.lp(this, 14));
+
         final String key = Api.key(this);
-        final boolean[] loaded = {false};
-        final Runnable[] done = new Runnable[1];
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -372,31 +527,56 @@ public class MainActivity extends Activity {
                         ui.post(new Runnable() {
                             @Override public void run() {
                                 if (!inSettings) return;
-                                loaded[0] = true;
-                                nick.setText(j.optString("nick", ""));
-                                flight.setText(hm(j.optLong("flight_s", 0)));
-                                atc.setText(hm(j.optLong("atc_s", 0)));
+                                String nk = j.optString("nick", "");
+                                nick.setText(nk);
+                                avatar.setText(nk.isEmpty() ? "--" : nk.substring(0, Math.min(2, nk.length())).toUpperCase());
+                                long fs = j.optLong("flight_s", 0);
+                                flight.setText(hmShort(fs));
+                                atc.setText(hmShort(j.optLong("atc_s", 0)));
                                 flights.setText(String.valueOf(j.optLong("flights", 0)));
                                 lands.setText(String.valueOf(j.optLong("landings", 0)));
-                                int st = (int) j.optLong("stars", 0); StringBuilder sr = new StringBuilder(); for (int q = 0; q < 5; q++) sr.append(q < st ? "\u2605" : "\u2606"); viols.setText(j.optLong("rep", 500) + "  " + sr);
-                                pgrade.setText(j.optString("pilot_grade", "--") + (j.optInt("stripes", 0) > 0 ? "  " + new String(new char[j.optInt("stripes", 0)]).replace('\0', '\u25ac') : ""));
+                                int st = (int) j.optLong("stars", 0); StringBuilder sr = new StringBuilder(); for (int q = 0; q < 5; q++) sr.append(q < st ? "\u2605" : "\u2606");
+                                rep.setText(j.optLong("rep", 500) + " " + sr);
+                                // pilot grade: thresholds in hours
+                                String pg = j.optString("pilot_grade", "--");
+                                pBadge.setText(pg);
+                                String[] gn = {"Student", "Private Pilot", "Commercial", "Captain"};
+                                int[] gh = {0, 5, 25, 100};
+                                double hrs = fs / 3600.0;
+                                int cur = 0; for (int q = 0; q < 4; q++) if (hrs >= gh[q]) cur = q;
+                                pLeft.setText(hmShort(fs) + " " + Api.t(MainActivity.this, "flown", "voadas"));
+                                pBarBox.removeAllViews();
+                                if (cur >= 3) {
+                                    pBarBox.addView(Ui.bar(MainActivity.this, 1f, Ui.CYAN), Ui.lp(MainActivity.this, 8));
+                                    pRight.setText(Api.t(MainActivity.this, "Top grade", "Nível máximo"));
+                                } else {
+                                    float f = (float) ((hrs - gh[cur]) / (gh[cur + 1] - gh[cur]));
+                                    pBarBox.addView(Ui.bar(MainActivity.this, f, Ui.CYAN), Ui.lp(MainActivity.this, 8));
+                                    pRight.setText(Api.t(MainActivity.this, "Next: ", "Próximo: ") + gn[cur + 1] + " (" + gh[cur + 1] + "h)");
+                                }
+                                // controller grade
                                 boolean allRoles = j.optBoolean("all_roles", false);
-                                agrade.setText(allRoles ? Api.t(MainActivity.this, "All roles (Network)", "Todas as funções (Network)") : j.optString("atc_grade_name", "--"));
+                                cBadge.setText(allRoles ? Api.t(MainActivity.this, "All roles", "Todas as funções") : j.optString("atc_grade_name", "--"));
                                 String ng = j.optString("next_grade", "");
                                 org.json.JSONArray rq = j.optJSONArray("next_req");
-                                if (!ng.isEmpty() && !allRoles && rq != null) {
-                                    StringBuilder sb = new StringBuilder(Api.t(MainActivity.this, "Next grade: ", "Próximo nível: ") + ng + " - ");
+                                cBarBox.removeAllViews();
+                                if (allRoles || ng.isEmpty() || rq == null || rq.length() == 0) {
+                                    cBarBox.addView(Ui.bar(MainActivity.this, allRoles ? 1f : 0.03f, 0xFF4FB4FF), Ui.lp(MainActivity.this, 8));
+                                    cLeft.setText(allRoles ? Api.t(MainActivity.this, "ATC Network member", "Membro da rede ATC") : "");
+                                    cRight.setText(ng.isEmpty() ? Api.t(MainActivity.this, "Top grade", "Nível máximo") : Api.t(MainActivity.this, "Next: ", "Próximo: ") + ng);
+                                } else {
+                                    double sum = 0; StringBuilder sb = new StringBuilder();
                                     for (int i = 0; i < rq.length(); i++) {
                                         org.json.JSONObject q = rq.optJSONObject(i); if (q == null) continue;
                                         String k = q.optString("k"); long have = q.optLong("have"), need = q.optLong("need");
-                                        String nm = k.equals("atc_s") ? Api.t(MainActivity.this, "ATC time", "Tempo de ATC")
-                                                : k.equals("gw") ? Api.t(MainActivity.this, "ground work actions", "ações de solo")
-                                                : k.equals("ops") ? Api.t(MainActivity.this, "takeoffs/landings at your airport", "decolagens/pousos no seu aeroporto")
-                                                : Api.t(MainActivity.this, "APP time", "Tempo de APP");
+                                        sum += need > 0 ? Math.min(1.0, (double) have / need) : 1;
+                                        String nm = k.equals("atc_s") ? "ATC" : k.equals("gw") ? Api.t(MainActivity.this, "Ground", "Solo") : k.equals("ops") ? "OPS" : "APP";
                                         boolean isTime = k.endsWith("_s");
-                                        sb.append(i > 0 ? ", " : "").append(nm).append(' ').append(isTime ? (have / 360) / 10.0 + "/" + (need / 3600) + " h" : have + "/" + need);
+                                        sb.append(i > 0 ? "  " : "").append(nm).append(' ').append(isTime ? (have / 360) / 10.0 + "/" + (need / 3600) : have + "/" + need);
                                     }
-                                    nextReq.setText(sb.toString());
+                                    cBarBox.addView(Ui.bar(MainActivity.this, (float) (sum / rq.length()), 0xFF4FB4FF), Ui.lp(MainActivity.this, 8));
+                                    cLeft.setText(sb.toString());
+                                    cRight.setText(Api.t(MainActivity.this, "Next: ", "Próximo: ") + ng);
                                 }
                             }
                         });
@@ -427,7 +607,18 @@ public class MainActivity extends Activity {
         });
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
-        setContentView(Ui.withBackground(this, sv, R.drawable.bg_settings));
+        setContentView(nav(Ui.withBackground(this, sv, R.drawable.bg_settings), 3));
+    }
+
+    private LinearLayout.LayoutParams pw(boolean left) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        if (left) p.rightMargin = Ui.dp(this, 7); else p.leftMargin = Ui.dp(this, 7);
+        return p;
+    }
+
+    private static String hmShort(long s) {
+        long m = s / 60;
+        return (m / 60) + "h " + String.format(java.util.Locale.US, "%02d", m % 60) + "m";
     }
 
     private static String hm(long s) {
@@ -440,7 +631,7 @@ public class MainActivity extends Activity {
         status = null;
         inSettings = true;
         LinearLayout root = column();
-        root.addView(text(Api.t(this, "Settings", "Configurações"), 24, true));
+        root.addView(header(Api.t(this, "Settings", "Configurações"), Api.t(this, "Account, private network & simulator link", "Conta, rede privada e conexão com o simulador"), null));
 
         // ----- Account -----
         LinearLayout acc = section(root, Api.t(this, "Account", "Conta"));
@@ -695,7 +886,7 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
-        setContentView(Ui.withBackground(this, sv, R.drawable.bg_settings));
+        setContentView(nav(Ui.withBackground(this, sv, R.drawable.bg_settings), 4));
     }
 
     // ---------- Settings helpers: voice picker, speed, radio file + test ----------
@@ -974,8 +1165,62 @@ public class MainActivity extends Activity {
 
     private void showPilot() {
         lastOn = null;
+        leaveSettings();
+        inSettings = false;
         LinearLayout root = column();
-        root.addView(text(Api.t(this, "Pilot", "Piloto"), 24, true));
+        TextView rules = text("IFR \u2022 VFR", 12, true);
+        rules.setTextColor(Ui.CYAN);
+        rules.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        Ui.pill(this, rules);
+        root.addView(header(Api.t(this, "Pilot Setup", "Configurar voo"), Api.t(this, "Configure flight strip & transponder", "Configure a ficha de voo"), rules));
+
+        // SimBrief card (Fetch button = importBtn)
+        LinearLayout sb = Ui.card(this);
+        sb.setOrientation(LinearLayout.HORIZONTAL);
+        sb.setGravity(Gravity.CENTER_VERTICAL);
+        sb.addView(Ui.iconTile(this, Ui.ICON_DOWNLOAD, Ui.CYAN, 40));
+        LinearLayout sbt = new LinearLayout(this);
+        sbt.setOrientation(LinearLayout.VERTICAL);
+        sbt.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+        sbt.addView(text(Api.t(this, "Import from SimBrief", "Importar do SimBrief"), 15, true));
+        sbt.addView(dim(Api.t(this, "Auto-fill callsign, route & cruise FL", "Preenche indicativo, rota e FL"), 12));
+        sb.addView(sbt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        importBtn = Ui.button(this, Api.t(this, "Fetch", "Buscar"), Ui.SECONDARY);
+        importBtn.setMinHeight(Ui.dp(this, 36)); importBtn.setMinimumHeight(Ui.dp(this, 36));
+        importBtn.setTextSize(14);
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { importSimBrief(); }
+        });
+        sb.addView(importBtn);
+        root.addView(sb, Ui.lp(this, 16));
+
+        // flight strip (live preview of the form below)
+        LinearLayout strip = Ui.card(this);
+        LinearLayout sr = new LinearLayout(this);
+        sr.setGravity(Gravity.CENTER_VERTICAL);
+        stripDep = text("----", 26, true); stripDep.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        stripArr = text("----", 26, true); stripArr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        stripArr.setGravity(Gravity.END);
+        stripCs = dim("", 12); stripCs.setGravity(Gravity.CENTER); stripCs.setTypeface(Typeface.MONOSPACE);
+        stripInfo = dim("", 12); stripInfo.setGravity(Gravity.CENTER); stripInfo.setTypeface(Typeface.MONOSPACE);
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.setGravity(Gravity.CENTER);
+        mid.addView(stripCs);
+        mid.addView(Ui.icon(this, Ui.ICON_PLANE, Ui.CYAN, 18));
+        mid.addView(stripInfo);
+        sr.addView(stripDep, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        sr.addView(mid, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        sr.addView(stripArr, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        strip.addView(sr);
+        LinearLayout sr2 = new LinearLayout(this);
+        stripRd = text("", 12, true); stripRd.setTextColor(Ui.CYAN); stripRd.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        stripRa = text("", 12, true); stripRa.setTextColor(Ui.CYAN); stripRa.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        stripRa.setGravity(Gravity.END);
+        sr2.addView(stripRd, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        sr2.addView(stripRa, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        strip.addView(sr2, Ui.lp(this, 4));
+        root.addView(strip, Ui.lp(this, 14));
 
         LinearLayout card = section(root, Api.t(this, "Flight", "Voo"));
         callsignBox = addField(card, Api.t(this, "Callsign", "Indicativo"), Api.callsign(this), true, false);
@@ -992,25 +1237,33 @@ public class MainActivity extends Activity {
         EditText route = addField(card, Api.t(this, "Route (optional)", "Rota (opcional)"), Api.field(this, "route"), true, false);
         extra = new EditText[]{dep, arr, deprwy, arrrwy, model, livery, cruise, route};   // same order as EXTRA_KEYS
 
-        importBtn = Ui.button(this, Api.t(this, "Import from SimBrief", "Importar do SimBrief"), Ui.SECONDARY);
-        importBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { importSimBrief(); }
-        });
-        card.addView(importBtn, Ui.lp(this, 10));
+        android.text.TextWatcher tw = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { updateStrip(); }
+        };
+        callsignBox.addTextChangedListener(tw);
+        for (EditText x : extra) x.addTextChangedListener(tw);
+        updateStrip();
 
         startStop = Ui.button(this, "", Ui.PRIMARY);
         startStop.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggle(); }
         });
-        root.addView(startStop, Ui.lp(this, 16));
-
         Button map = Ui.button(this, Api.t(this, "Map", "Mapa"), Ui.SECONDARY);
         map.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, MapActivity.class));
             }
         });
-        root.addView(map, Ui.lp(this, 10));
+        LinearLayout act = new LinearLayout(this);
+        act.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams pm = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pm.rightMargin = Ui.dp(this, 10);
+        LinearLayout.LayoutParams ps = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f);
+        act.addView(map, pm);
+        act.addView(startStop, ps);
+        root.addView(act, Ui.lp(this, 16));
 
         LinearLayout sc = section(root, "Status");
         statusHead = text("", 16, true);
@@ -1024,12 +1277,29 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
-        setContentView(Ui.withBackground(this, sv, R.drawable.bg_pilot));
+        setContentView(nav(Ui.withBackground(this, sv, R.drawable.bg_pilot), 1));
         startTicker();
     }
 
     private EditText[] extra;
     private Button importBtn;
+    private TextView stripDep, stripArr, stripCs, stripInfo, stripRd, stripRa;
+
+    /** Refreshes the flight strip card from the form fields. */
+    private void updateStrip() {
+        if (stripDep == null || extra == null || callsignBox == null) return;
+        String d = extra[0].getText().toString().trim(), a = extra[1].getText().toString().trim();
+        stripDep.setText(d.isEmpty() ? "----" : d.toUpperCase());
+        stripArr.setText(a.isEmpty() ? "----" : a.toUpperCase());
+        stripCs.setText(callsignBox.getText().toString().trim().toUpperCase());
+        String cr = extra[6].getText().toString().trim(), m = extra[4].getText().toString().trim().toUpperCase();
+        String fl = "";
+        try { if (!cr.isEmpty()) fl = "FL" + String.format(java.util.Locale.US, "%03d", Integer.parseInt(cr) / 100); } catch (Exception ignored) { }
+        stripInfo.setText(fl + (!fl.isEmpty() && !m.isEmpty() ? " \u2022 " : "") + m);
+        String rd = extra[2].getText().toString().trim().toUpperCase(), ra = extra[3].getText().toString().trim().toUpperCase();
+        stripRd.setText(rd.isEmpty() ? "" : "RWY  " + rd);
+        stripRa.setText(ra.isEmpty() ? "" : "RWY  " + ra);
+    }
 
     /** Fills the Flight card from the latest SimBrief plan; the route is stored and uploaded at the next Start. */
     private void importSimBrief() {
