@@ -1447,6 +1447,7 @@ export class Hub {
         if (pilot && pilot.pos && pilot.pos.freq === meta.freq && pilot.pos.voice !== false) { if (!this.airspaceBlock(meta.holder, pilot)) peers.push(other); }
         else if (oa.holder && oa.holder !== meta.holder && this.holderOnFreq(oa.holder, meta.freq)) peers.push(other);
       } else if (pilot && pilot.pos && pilot.pos.icao_address === meta.icao && pilot.pos.voice !== false && tunedTo(pilot.pos.freq, meta.freq)) peers.push(other);
+      else if (meta.freq && pilot && pilot.pos && pilot.pos.icao_address !== meta.icao && pilot.pos.freq === meta.freq && pilot.pos.voice !== false && !this.airspaceBlock(meta.holder, pilot)) peers.push(other);   // other pilots on the same frequency hear it too (party line)
     }
     return peers;
   }
