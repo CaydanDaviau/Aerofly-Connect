@@ -11,6 +11,7 @@ fs.writeFileSync(out + "/app.js", patch(R + "/app.js", [
   ["../assets/", "assets/"],
   ['["udp", t("Aerofly on this PC", "Aerofly neste PC")], ', ""],
   ['" PC"', '" iOS"'],
+  [" (opens in your browser)", ""], [" (abre no navegador)", ""],
   [" (opens in your browser)", ""],
   [" (abre no navegador)", ""],
 ]));
