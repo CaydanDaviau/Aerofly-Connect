@@ -302,7 +302,7 @@ function doRender(){
   var pl=[],tw=[],tr=[],compact=document.body.classList.contains('pip');
   lastTraffic.forEach(function(a){
     var id=a.icao_address||a.callsign;
-    if(a.virtual_tower){var cn=(a.positions||[]).filter(function(q){return q.claimed&&q.nick}).map(function(q){return q.pos+' '+q.nick});tw.push(pt(a.longitude,a.latitude,{label:(a.callsign||'TWR')+BAR(a.owner_stripes)+(cn.length?'\n'+cn.join(', '):''),m:a.member?1:0}));return}
+    if(a.virtual_tower){var cn=(a.positions||[]).filter(function(q){return q.claimed&&q.nick}).map(function(q){return q.pos+' '+q.nick});tw.push(pt(a.longitude,a.latitude,{label:(a.callsign||'TWR')+BAR(a.owner_stripes)+(cn.length?'\n'+cn.join(', '):''),m:(a.member||a.gold)?1:0}));return}
     if(a.self)return;
     pl.push(pt(a.longitude,a.latitude,{label:(a.callsign||id)+(a.nick?' ('+a.nick+')':'')+BAR(a.stripes),h:Number(a.heading_true)||0,id:String(id),m:a.member?1:0}));
     var sg=segs(id);if(sg.length)tr.push({type:'Feature',geometry:{type:'MultiLineString',coordinates:sg},properties:{c:a.member?'#7b3fe4':'#e8710a'}});

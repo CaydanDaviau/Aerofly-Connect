@@ -59,12 +59,21 @@ public class ControllerActivity extends Activity {
         root.addView(err);
         setContentView(root);
         if (Api.voiceOn(this) && !Mic.permitted(this)) requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 5);
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void eventAlarm(String id, String title, double start, boolean on) {
+                EventAlarm.set(getApplicationContext(), id, title, (long) start, on);
+            }
+        }, "AfcNative");
         web.loadUrl(url());
         if (!train) RadioPlayer.start(this, "ctl");   // background radio (only plays if enabled in Settings)
     }
 
     @Override
+    protected void onStart() { super.onStart(); EventAlarm.visible++; }
+
+    @Override
     protected void onStop() {
+        EventAlarm.visible = Math.max(0, EventAlarm.visible - 1);
         web.evaluateJavascript("window.saveTrails&&window.saveTrails()", null);   // keep the 30 min traces
         super.onStop();
     }

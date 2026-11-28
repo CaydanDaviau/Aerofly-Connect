@@ -203,11 +203,14 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "train")); }
                 }), Ui.lp(this, 12));
 
-        root.addView(menuCard(Api.t(this, "Events", "Eventos"),
+        View evCard = menuCard(Api.t(this, "Events", "Eventos"),
                 Api.t(this, "Scheduled flights and ATC slots: sign up", "Voos e posições ATC agendados: inscreva-se"),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "events")); }
-                }), Ui.lp(this, 12));
+                });
+        menuEvTitle = (TextView) ((LinearLayout) evCard).getChildAt(0);
+        menuEvBase = menuEvTitle.getText().toString();
+        root.addView(evCard, Ui.lp(this, 12));
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -223,7 +226,8 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Start screen: online count + crash timeout ----------
-    private TextView menuOnline, menuCrash, menuUpd;
+    private TextView menuOnline, menuCrash, menuUpd, menuEvTitle;
+    private String menuEvBase = "";
     private Runnable menuTick;
     private int menuTicks;
     private String menuGroup = "";
@@ -273,16 +277,16 @@ public class MainActivity extends Activity {
         final String key = Api.key(this);
         new Thread(new Runnable() {
             @Override public void run() {
-                int n = -1; String latest = "";
+                int n = -1; String latest = "", evs = "";
                 try {
                     Api.Resp r = Api.request("GET", "/api/health", null, key);
                     if (r.code < 400) {
                         org.json.JSONObject j = new org.json.JSONObject(r.body);
                         n = j.has("pilots") ? j.optInt("pilots", -1) : j.optInt("active_clients", -1);
-                        latest = j.optString("latest_android", "");
+                        latest = j.optString("latest_android", ""); evs = j.optString("ev", "");
                     }
                 } catch (Exception ignored) { }
-                final int fn = n; final String fl = latest;
+                final int fn = n; final String fl = latest, fev = evs;
                 ui.post(new Runnable() {
                     @Override public void run() {
                         TextView u = menuUpd;
@@ -290,6 +294,14 @@ public class MainActivity extends Activity {
                             boolean old = newer(fl, BuildConfig.VERSION_NAME);
                             u.setVisibility(old ? View.VISIBLE : View.GONE);
                             if (old) u.setText(Api.t(MainActivity.this, "Update available: v" + fl + " (tap to download)", "Atualização disponível: v" + fl + " (toque para baixar)"));
+                        }
+                        if (menuEvTitle != null) {   // dot: green = live now, amber = upcoming
+                            if (fev.isEmpty()) menuEvTitle.setText(menuEvBase);
+                            else {
+                                android.text.SpannableString sp = new android.text.SpannableString("\u25CF " + menuEvBase);
+                                sp.setSpan(new android.text.style.ForegroundColorSpan("live".equals(fev) ? 0xFF3DFF7A : 0xFFFFB000), 0, 1, 0);
+                                menuEvTitle.setText(sp);
+                            }
                         }
                         TextView v = menuOnline;
                         if (v == null) return;
@@ -307,6 +319,9 @@ public class MainActivity extends Activity {
     // ---------- Settings ----------
     private boolean inSettings;
     private boolean awaitingOverlay;
+
+    @Override protected void onStart() { super.onStart(); EventAlarm.visible++; }
+    @Override protected void onStop() { super.onStop(); EventAlarm.visible = Math.max(0, EventAlarm.visible - 1); }
 
     @Override
     protected void onResume() {

@@ -64,4 +64,33 @@ t("not credited to others or after the event", !r.j.events.some(e => e.pilots.so
   r = await call("GET", "/api/events", null, "k1"); t("event lists replay flag", r.j.events.find(e => e.id === lid).replay === true);
   r = await call("GET", "/api/events/replay?id=" + id, null, "k1"); t("no replay when nothing recorded", r.s === 404);
 }
+{
+  // slot flight plan, notify, gold event airport
+  hub.apts.set("SBSP", { at: Date.now(), a: { lat: -23.63, lon: -46.65, elev: 2600 } });
+  hub.apts.set("SBGL", { at: Date.now(), a: { lat: -22.81, lon: -43.25, elev: 20 } });
+  const st = new Date(Date.now() + 30 * 60000).toISOString();
+  r = await call("PUT", "/api/manager/events", { title: "Gold", start: st, duration_h: 2, apt: "SBGL", pilots: [{ callsign: "GLD1", dep: "SBGL", arr: "SBSP", model: "b738", dep_rwy: "10", arr_rwy: "17R", cruise: "FL330", route: "UL1 ABC", wps: [{ lat: -23, lon: -44 }] }], ctl: [{ apt: "SBGL", pos: "TWR" }] }, "k1", M);
+  const gid = r.j.id, sl0 = r.j.event.pilots[0];
+  t("slot keeps its plan", r.s === 200 && sl0.model === "B738" && sl0.dep_rwy === "10" && sl0.arr_rwy === "17R" && sl0.cruise === "FL330" && sl0.has_plan === true);
+  await call("POST", "/api/events/signup", { id: gid, slot: "c0" }, tb);
+  await new Promise(x => setTimeout(x, 5));
+  await call("POST", "/api/events/signup", { id: gid, slot: "p0" }, ta);
+  r = await call("POST", "/api/flightplan", { callsign: "OWN1", departure_airport: "SBBR", arrival_airport: "SBGR" }, ta);
+  const pk = Object.keys({ x: 1 }) && ta; const cl = hub.clients.get(ta);
+  t("signed pilot's own plan is replaced by the slot's", r.j.event_plan === true && cl.plan.callsign === "GLD1" && cl.plan.departure_airport === "SBGL" && cl.plan.arrival_airport === "SBSP" && cl.plan.departure_runway === "10" && cl.plan.arrival_runway === "17R");
+  t("slot route is installed", cl.route && cl.route.ev && cl.route.points.length === 3);
+  r = await call("POST", "/api/events/notify", { id: gid, on: true }, ta); t("notify on", r.s === 200 && r.j.event.notify === true);
+  r = await call("POST", "/api/events/notify", { id: gid, on: true }, "plainkey"); t("notify needs account", r.s === 401);
+  r = await call("GET", "/api/health", null, "k1"); t("health reports an event", r.j.ev === "upcoming" || r.j.ev === "live");
+  hub.evAptT = 0; await hub.evAirports(Date.now()); t("no airport before the start", !hub.towers.get("SBGL"));
+  const e = hub.events.get(gid); e.start = Date.now() - 1000; hub.evAptT = 0; await hub.evAirports(Date.now());
+  const tw = hub.towers.get("SBGL");
+  t("airport opens at the start, gold", tw && tw.pos === "APT" && tw.ev === gid);
+  t("owned by the first to sign up (Bruno took the TWR slot first)", tw && tw.evOwner === hub.pkey(tb).slice(2));
+  r = await call("GET", "/api/health", null, "k1"); t("health says live", r.j.ev === "live");
+  const ownerReq = new Request("https://x/api/x", { headers: { "X-API-Key": ta } });
+  t("event owner controls the airport", hub.ownsApt(tw, "", new Request("https://x/api/x", { headers: { "X-API-Key": tb } })) === true);
+  t("others do not", hub.ownsApt(tw, "", ownerReq) === false);
+  e.end = Date.now() - 1; hub.evAptT = 0; await hub.evAirports(Date.now()); t("airport closes when the event ends", !hub.towers.get("SBGL"));
+}
 console.log(fails ? "FAILS: " + fails : "all pass"); process.exit(fails ? 1 : 0);

@@ -426,7 +426,7 @@ export class Hub {
     for (const [k, v] of this.sepV) if (now - v.last > 600_000) this.sepV.delete(k);
     for (const [k, l] of this.locks) if (now > l.until + 60_000) { this.locks.delete(k); this.ctx.storage.delete("lock:" + k); }
     for (const [k, cr] of this.crashes) if (now - cr.at > CRASH_SHOW_MS) { this.crashes.delete(k); this.ctx.storage.delete("crash:" + k); }
-    for (const [k, t] of this.towers) if (now - t.at > (t.holder ? POS_TTL_MS : TOWER_TTL_MS)) { this.towers.delete(k); this.ctx.storage.delete("tower:" + k); }
+    for (const [k, t] of this.towers) if (!t.ev && now - t.at > (t.holder ? POS_TTL_MS : TOWER_TTL_MS)) { this.towers.delete(k); this.ctx.storage.delete("tower:" + k); }
   }
 
 
@@ -546,8 +546,45 @@ export class Hub {
 
   // Profile: nickname + flight time (airborne) + ATC time (holding a role), per app key. Saved at most once a minute.
   evView(e, me, now) {
-    const sl = (x, i, k) => ({ slot: k + i, ...(k === "p" ? { callsign: x.callsign, dep: x.dep, arr: x.arr } : { apt: x.apt, pos: x.pos }), taken: !!x.who, name: x.name || "", mine: !!me && x.who === me, ...(x.who && e.rec && e.rec[x.who] ? { rec: { flight_s: Math.round(e.rec[x.who].flight_s), atc_s: Math.round(e.rec[x.who].atc_s), flights: e.rec[x.who].flights, landings: e.rec[x.who].landings } } : {}) });
-    return { id: e.id, title: e.title, desc: e.desc, start: e.start, end: e.end, apt: e.apt, route: e.route, replay: !!(e.tw && e.tw.length), state: now < e.start ? "upcoming" : now <= e.end ? "live" : "ended", pilots: e.pilots.map((x, i) => sl(x, i, "p")), ctl: e.ctl.map((x, i) => sl(x, i, "c")) };
+    const sl = (x, i, k) => ({ slot: k + i, ...(k === "p" ? { callsign: x.callsign, dep: x.dep, arr: x.arr, model: x.model || "", dep_rwy: x.dep_rwy || "", arr_rwy: x.arr_rwy || "", cruise: x.cruise || "", route: x.route || "", has_plan: !!(x.model || x.route || (x.wps && x.wps.length) || x.dep_rwy || x.arr_rwy || x.cruise) } : { apt: x.apt, pos: x.pos }), taken: !!x.who, name: x.name || "", mine: !!me && x.who === me, ...(x.who && e.rec && e.rec[x.who] ? { rec: { flight_s: Math.round(e.rec[x.who].flight_s), atc_s: Math.round(e.rec[x.who].atc_s), flights: e.rec[x.who].flights, landings: e.rec[x.who].landings } } : {}) });
+    return { id: e.id, title: e.title, desc: e.desc, start: e.start, end: e.end, apt: e.apt, route: e.route, replay: !!(e.tw && e.tw.length), state: now < e.start ? "upcoming" : now <= e.end ? "live" : "ended", notify: !!(me && e.notify && e.notify[me]), pilots: e.pilots.map((x, i) => sl(x, i, "p")), ctl: e.ctl.map((x, i) => sl(x, i, "c")) };
+  }
+  // the pilot slot this account holds in an event that is live or starts within the hour (its flight plan replaces the pilot's own)
+  evSlotOf(key, now) {
+    const pk = this.pkey(key); if (!pk.startsWith("a:")) return null; const me = pk.slice(2);
+    for (const e of this.events.values()) if (now >= e.start - 3600000 && now <= e.end) { const sl = e.pilots.find(x => x.who === me && x.dep && x.arr); if (sl) return sl; }
+    return null;
+  }
+  evPlan(plan, sl) {
+    plan.callsign = sl.callsign; plan.departure_airport = sl.dep; plan.arrival_airport = sl.arr;
+    if (sl.dep_rwy) plan.departure_runway = sl.dep_rwy; if (sl.arr_rwy) plan.arrival_runway = sl.arr_rwy;
+    if (sl.cruise) plan.cruise_altitude = sl.cruise; if (sl.route) plan.flightplan_route = sl.route;
+  }
+  async evRoute(key, c, sl) {
+    if (!(sl.wps && sl.wps.length)) return;
+    const a = await this.airportFor(sl.dep).catch(() => null), b = await this.airportFor(sl.arr).catch(() => null);
+    if (!a || !b) return;
+    const pts = [[a.lat, a.lon, null, sl.dep], ...sl.wps.map(w => [w.lat, w.lon, null, ""]), [b.lat, b.lon, null, sl.arr]];
+    c.route = { points: pts, route: sl.route || "", at: Date.now(), ev: true };
+    await this.ctx.storage.put("route:" + key, c.route);
+  }
+  // At the start of an event its airport opens by itself (gold), owned by whoever signed up first.
+  async evAirports(now) {
+    if (now - (this.evAptT || 0) < 5000) return; this.evAptT = now;
+    for (const [k, t] of this.towers) if (t.ev) { const e = this.events.get(t.ev); if (!e || now > e.end) { this.towers.delete(k); this.ctx.storage.delete("tower:" + k); } }
+    for (const e of this.events.values()) {
+      if (now < e.start || now > e.end || !e.apt) continue;
+      const first = [...e.pilots, ...e.ctl].filter(x => x.who).sort((a, b) => a.at - b.at)[0];
+      const t = this.towers.get(e.apt);
+      if (t) { if (t.ev === e.id) { t.at = now; if (first && t.evOwner !== first.who) { t.evOwner = first.who; this.ctx.storage.put("tower:" + e.apt, t); } } continue; }
+      if (e.aptMade) continue;
+      const ap = await this.airportFor(e.apt).catch(() => null); if (!ap) continue;
+      if (this.towers.get(e.apt)) continue;
+      const sec = (first && first.sec) || "expert";
+      const nt = { name: e.apt, apt: e.apt, pos: "APT", latitude: ap.lat, longitude: ap.lon, altitude_ft: 0, at: now, member: sec === "net", sec, ev: e.id, evOwner: first ? first.who : "" };
+      this.towers.set(e.apt, nt); await this.ctx.storage.put("tower:" + e.apt, nt);
+      e.aptMade = true; await this.ctx.storage.put("ev:" + e.id, e);
+    }
   }
   pkey(key) { const t = this.toks.get(key); return t ? "a:" + t.acct : key; }
   profPeek(key) { return this.prof.get(this.pkey(key)); }
@@ -767,12 +804,14 @@ export class Hub {
     return r;
   }
   // Airport lead guard (owner of the airport or a group member), shared by approval / approve / deny
+  acctOf(request) { const pk = this.pkey(String(request.headers.get("X-API-Key") || "")); return pk.startsWith("a:") ? pk.slice(2) : ""; }
+  ownsApt(a, who, request) { return !!a && ((!!who && a.owner === who) || (!!a.evOwner && this.acctOf(request) === a.evOwner)); }
   leadGuard(request, d) {
     const apt = String(d.airport || "").trim().toUpperCase(), who = String(d.holder || "").slice(0, 40), now = Date.now();
     const a = this.towers.get(apt), member = request.headers.get("X-Member") === "1";
     if (!a || a.pos !== "APT") return { err: json({ error: "no airport open with that code" }, 404) };
     if (!member) {
-      if (!who || a.owner !== who) return { err: json({ error: "not_owner", airport: apt }, 403) };
+      if (!this.ownsApt(a, who, request)) return { err: json({ error: "not_owner", airport: apt }, 403) };
       const lk = this.lockedApt(who, now);
       if (lk && lk !== apt) return { err: json({ error: "locked_to_airport", airport: lk }, 409) };
     }
@@ -1099,6 +1138,7 @@ export class Hub {
       const e = towerAircraft({ ...base, name: a, pos: "APT", holder: undefined, freq: "" }, d);
       e.positions = g.roles.map(r => ({ pos: r.pos || "TWR", freq: r.freq || "", ...(r.pos === "CTR" ? { radius: aspNm(r) } : {}), ...(r.freq ? this.freqRoster(r.freq, vm) : {}), claimed: !!r.holder, hid: r.holder ? hid(r.holder) : "", ctl: r.holder ? (r.ctl || "") : "", nick: r.holder ? (r.nick || "") : "" }));
       e.owner_hid = g.anchor && g.anchor.owner ? hid(g.anchor.owner) : "";
+      e.gold = !!(g.anchor && g.anchor.ev); e.ev_owner = g.anchor && g.anchor.evOwner ? g.anchor.evOwner : "";
       { const ok = g.anchor && g.anchor.owner ? this.holderKey.get(g.anchor.owner) : null; e.owner_stars = ok ? this.starsFor(ok) : null; e.owner_stripes = ok ? this.stripesFor(ok) : null; }
       e.bans = g.anchor && g.anchor.bans ? Object.values(g.anchor.bans).map(b => ({ hid: b.hid, pos: b.pos })) : [];
       e.claimed = g.roles.some(r => r.holder);
@@ -1563,6 +1603,7 @@ export class Hub {
     if (p === "/ws" && request.headers.get("Upgrade") === "websocket") return this.acceptSocket(request);
     this.purge();
     this.advanceBots(Date.now());
+    this.evAirports(Date.now()).catch(() => {});
 
     if (m === "GET" && p === "/api/debug") {
       const now = Date.now();
@@ -1986,14 +2027,14 @@ export class Hub {
       }
       { const ot = aptRec || old; if (ot && secOf(ot) !== reqSec(request) && reqSec(request) !== "net") return json({ error: ot.member ? "member_tower" : "other_section", section: secOf(ot) }, 403); }
       // ALL (every role at once) is for the airport owner (or a network member) only
-      if (pn.pos === "ALL" && holder && !(aptRec && aptRec.owner === holder) && request.headers.get("X-Member") !== "1") return json({ error: "not_owner" }, 403);
+      if (pn.pos === "ALL" && holder && !this.ownsApt(aptRec, holder, request) && request.headers.get("X-Member") !== "1") return json({ error: "not_owner" }, 403);
       // one controller per position: a live claim by someone else blocks (heartbeats keep it alive)
       if (old && old.holder && holder && old.holder !== holder && now - old.at <= POS_TTL_MS) return json({ error: "position_taken", position: pn.pos, airport: pn.apt }, 409);
       if (old && old.holder && !holder && now - old.at <= POS_TTL_MS) return json({ error: "position_taken", position: pn.pos, airport: pn.apt }, 409);
       { const bp0 = holder && pn.pos !== "APT" ? this.profPeek(key) : null; if (bp0 && bp0.banned) return json({ error: "banned", reason: bp0.banned.reason || "" }, 403); }
       // airport lead approval: with approval on, only the owner, members and approved people may take a NEW role
       if (holder && pn.pos !== "APT" && aptRec && aptRec.pos === "APT" && aptRec.approval && !(old && old.holder === holder)
-          && aptRec.owner !== holder && request.headers.get("X-Member") !== "1" && !(aptRec.ok && aptRec.ok[holder])) {
+          && !this.ownsApt(aptRec, holder, request) && request.headers.get("X-Member") !== "1" && !(aptRec.ok && aptRec.ok[holder])) {
         aptRec.pend = aptRec.pend || {};
         const isNew = !aptRec.pend[holder];
         aptRec.pend[holder] = { hid: hid(holder), pos: pn.pos, at: now, name: this.ctlName(request) || this.nickOf(key) };
@@ -2045,7 +2086,7 @@ export class Hub {
       const cur = this.towers.get(name), hq = String(url.searchParams.get("holder") || "");
       const lk = pn ? this.lockedApt(hq, Date.now()) : null;
       if (lk && lk !== pn.apt) return json({ error: "locked_to_airport", airport: lk }, 409);
-      if (pn && pn.pos === "APT" && cur && cur.bans && Object.keys(cur.bans).length && cur.owner !== hq && request.headers.get("X-Member") !== "1")
+      if (pn && pn.pos === "APT" && cur && cur.bans && Object.keys(cur.bans).length && !this.ownsApt(cur, hq, request) && request.headers.get("X-Member") !== "1")
         return json({ error: "not_owner", airport: pn.apt }, 403);   // closing would wipe the bans
       if (pn && pn.pos === "APT") {   // closing the airport removes its roles, unless another controller is live on one
         const roles = [...this.towers.values()].filter(t => (t.apt || t.name) === pn.apt && t.name !== name);
@@ -2118,7 +2159,7 @@ export class Hub {
       const a = this.towers.get(apt), member = request.headers.get("X-Member") === "1";
       if (!a || a.pos !== "APT") return json({ error: "no airport open with that code" }, 404);
       if (!member) {
-        if (!who || a.owner !== who) return json({ error: "not_owner", airport: apt }, 403);
+        if (!this.ownsApt(a, who, request)) return json({ error: "not_owner", airport: apt }, 403);
         const lk = this.lockedApt(who, now);
         if (lk && lk !== apt) return json({ error: "locked_to_airport", airport: lk }, 409);
       }
@@ -2304,10 +2345,20 @@ export class Hub {
         if (sl.who && sl.who !== me) return json({ error: "slot_taken" }, 409);
         if (sl.who === me) return json({ success: true, event: this.evView(e, me, now) });
         if (arr.some(x => x.who === me)) return json({ error: "already_signed", kind: sm[1] === "p" ? "pilot" : "controller" }, 409);
-        sl.who = me; sl.name = this.nickOf(key) || (this.accts.get(me) || {}).display || me; sl.at = now;
+        sl.who = me; sl.name = this.nickOf(key) || (this.accts.get(me) || {}).display || me; sl.at = now; sl.sec = reqSec(request);
       }
       await this.ctx.storage.put("ev:" + e.id, e);
       return json({ success: true, event: this.evView(e, me, now) });
+    }
+    if (p === "/api/events/notify" && (m === "POST" || m === "PUT")) {
+      const d = await request.json().catch(() => ({})), pk = this.pkey(key);
+      if (!pk.startsWith("a:")) return json({ error: "account_required" }, 401);
+      const me = pk.slice(2), e = this.events.get(String(d.id || ""));
+      if (!e) return json({ error: "no_event" }, 404);
+      if (!e.pilots.some(x => x.who === me) && !e.ctl.some(x => x.who === me)) return json({ error: "not_signed_up" }, 409);
+      e.notify = e.notify || {}; if (d.on === false) delete e.notify[me]; else e.notify[me] = true;
+      await this.ctx.storage.put("ev:" + e.id, e);
+      return json({ success: true, event: this.evView(e, me, Date.now()) });
     }
     if (p === "/api/manager/events") {
       if (request.headers.get("X-Mgr") !== "1") return json({ error: "not_manager" }, 403);
@@ -2331,7 +2382,8 @@ export class Hub {
         for (const x of addP) {
           if (e.pilots.length >= EV_PILOT_MAX) break;
           const cs = evClean(x.callsign, 12).toUpperCase(); if (!cs) continue;
-          e.pilots.push({ callsign: cs, dep: evIcao(x.dep), arr: evIcao(x.arr), who: "", name: "", at: 0 });
+          const ws = (Array.isArray(x.wps) ? x.wps : []).map(w => ({ lat: Math.round(Number(w.lat) * 1e4) / 1e4, lon: Math.round(Number(w.lon) * 1e4) / 1e4 })).filter(w => Math.abs(w.lat) <= 90 && Math.abs(w.lon) <= 180).slice(0, 12);
+          e.pilots.push({ callsign: cs, dep: evIcao(x.dep), arr: evIcao(x.arr), model: String(x.model || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4), dep_rwy: cleanRunway(x.dep_rwy) || "", arr_rwy: cleanRunway(x.arr_rwy) || "", cruise: evClean(x.cruise, 8), route: evClean(x.route, 300), wps: ws, who: "", name: "", at: 0 });
         }
         for (const x of addC) {
           if (e.ctl.length >= EV_CTL_MAX) break;
@@ -2375,7 +2427,7 @@ export class Hub {
     }
 
     if (m === "GET" && p === "/api/health")
-      return json({ status: "ok", latest_android: LATEST.android, latest_pc: LATEST.pc, active_clients: this.clients.size, pilots: [...this.clients.values()].filter(c => c.pos && !c.bot && secOf(c) === reqSec(request)).length, towers: [...this.towers.values()].filter(t => secOf(t) === reqSec(request)).length, mode: reqSec(request), member: request.headers.get("X-Member") === "1", atc: this.atcState(request) === "1", atc_required: this.atcState(request) !== "n", mgr: request.headers.get("X-Mgr") === "1" });
+      return json({ status: "ok", ev: (() => { const n = Date.now(); let r = ""; for (const e of this.events.values()) { if (n >= e.start && n <= e.end) return "live"; if (n < e.start) r = "upcoming"; } return r; })(), latest_android: LATEST.android, latest_pc: LATEST.pc, active_clients: this.clients.size, pilots: [...this.clients.values()].filter(c => c.pos && !c.bot && secOf(c) === reqSec(request)).length, towers: [...this.towers.values()].filter(t => secOf(t) === reqSec(request)).length, mode: reqSec(request), member: request.headers.get("X-Member") === "1", atc: this.atcState(request) === "1", atc_required: this.atcState(request) !== "n", mgr: request.headers.get("X-Mgr") === "1" });
 
     if (m === "GET" && p === "/api/traffic") {
       const q = url.searchParams;
@@ -2423,6 +2475,9 @@ export class Hub {
         c = { plan: (await this.ctx.storage.get("plan:" + key)) || {}, route: (await this.ctx.storage.get("route:" + key)) || null,
               assigned: rec && Date.now() - rec.at < ASSIGN_TTL_MS ? rec : null };
       }
+      { const esl = this.evSlotOf(key, Date.now()); if (esl) {   // event slot: its plan and aircraft replace the pilot's own (also if he signed up while the app was already flying)
+        if (c.plan.callsign !== esl.callsign || c.plan.departure_airport !== esl.dep || c.plan.arrival_airport !== esl.arr) { this.evPlan(c.plan, esl); this.ctx.storage.put("plan:" + key, c.plan); this.evRoute(key, c, esl).catch(() => {}); }
+        if (esl.model) { pos.airplane_model = esl.model; } } }
       if (pos.phase === "air" && c.seen) { const gap = Math.min(Date.now() - c.seen, 10_000) / 1000; this.profAdd(key, "flight_s", gap, Date.now()); c.airS = (c.airS || 0) + gap; }
       else if (c.pos && c.pos.phase === "air" && pos.phase && pos.phase !== "air" && !(Number.isFinite(Number(pos.landing_fpm)) && Number(pos.landing_fpm) <= HARD_LANDING_FPM)) {   // touchdown (not a crash)
         const pf = this.profGet(key); pf.landings += 1; this.evCredit(key, "landings", 1, Date.now());
@@ -2475,11 +2530,13 @@ export class Hub {
       for (const [k, v] of Object.entries(d).slice(0, 30))
         if (["string", "number", "boolean"].includes(typeof v)) plan[k] = typeof v === "string" ? v.slice(0, 500) : v;
       const c = this.clients.get(key) || {};
+      const esl = this.evSlotOf(key, Date.now()); if (esl) this.evPlan(plan, esl);   // signed up to an event slot: the slot's plan replaces the pilot's
       c.plan = plan; c.seen = Date.now(); c.route = null;   // a new plan drops the old SimBrief route (the app sends the route right after)
       await this.ctx.storage.put("plan:" + key, plan);
       await this.ctx.storage.delete("route:" + key);
       this.clients.set(key, c);
-      return json({ success: true });
+      if (esl) await this.evRoute(key, c, esl);
+      return json({ success: true, ...(esl ? { event_plan: true } : {}) });
     }
 
     // ---- SimBrief route: sent once by the app after the plan; never part of traffic replies. points: [[lat, lon, alt_ft, ident], ...]
@@ -2487,6 +2544,7 @@ export class Hub {
       const blocked = this.crashBlock(key);
       if (blocked) return blocked;
       const d = await request.json().catch(() => ({}));
+      { const c0 = this.clients.get(key); if (c0 && c0.route && c0.route.ev) return json({ success: true, event_plan: true }); }   // the event slot's route stays
       if (!Array.isArray(d.points)) return json({ error: "points required" }, 400);
       const pts = [];
       for (const q of d.points.slice(0, ROUTE_MAX)) {

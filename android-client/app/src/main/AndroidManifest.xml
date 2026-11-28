@@ -41,6 +41,7 @@
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden" />
         <receiver android:name=".ReplyReceiver" android:exported="false" />
         <receiver android:name=".RequestReceiver" android:exported="false" />
+        <receiver android:name=".EventAlarm" android:exported="false" />
         <service
             android:name=".PilotService"
             android:exported="false"
