@@ -46,3 +46,20 @@ let pass = 0; const T = (n, f) => { try { const r = f(); if (r && r.then) return
 })();
 
 T("account: token replaces the device key, signed out falls back", () => { assert.strictEqual(effKey({ key: "rvabc", token: "" }), "rvabc"); assert.strictEqual(effKey({ key: "rvabc", token: "afa_1" }), "afa_1"); });
+
+// SimBrief: SID/STAR ident and per-fix flags
+{
+  const sb = require("../core/simbrief");
+  const fx = [
+    { type: "apt", ident: "SBGR", pos_lat: "-23.43", pos_long: "-46.47", altitude_feet: "0", is_sid_star: "0" },
+    { type: "wpt", ident: "AMVU5A1", pos_lat: "-23.1", pos_long: "-46.3", altitude_feet: "5000", is_sid_star: "1", via_airway: "AMVU5A" },
+    { type: "wpt", ident: "NUXEL", pos_lat: "-22", pos_long: "-45", altitude_feet: "30000", is_sid_star: "0" },
+    { type: "wpt", ident: "UTLEV", pos_lat: "-5", pos_long: "-40", altitude_feet: "39000", is_sid_star: "0" },
+    { type: "wpt", ident: "DOTKU", pos_lat: "-3.9", pos_long: "-38.7", altitude_feet: "12000", is_sid_star: "1", via_airway: "DOTK1A" },
+    { type: "apt", ident: "SBFZ", pos_lat: "-3.77", pos_long: "-38.53", altitude_feet: "80", is_sid_star: "0" }];
+  const p = sb.parse({ origin: { icao_code: "SBGR" }, destination: { icao_code: "SBFZ" }, general: { route: "AMVU5A NUXEL UTLEV DOTK1A", sid_ident: "amvu5a", star_ident: "DOTK1A" }, navlog: { fix: fx } });
+  const assert = require("assert");
+  assert.strictEqual(p.sid, "AMVU5A"); assert.strictEqual(p.star, "DOTK1A");
+  assert.deepStrictEqual(p.points.map(q => q[4]), ["", "S", "", "", "A", ""]);
+  console.log("PASS simbrief sid/star flags");
+}

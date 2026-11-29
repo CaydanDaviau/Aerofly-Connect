@@ -1241,7 +1241,10 @@ public class MainActivity extends Activity {
         EditText livery = addField(r2, Api.t(this, "Registration (e.g. N899SB)", "Matrícula (ex. PR-ABC)"), Api.field(this, "livery"), false, false);
         EditText cruise = addField(card, Api.t(this, "Cruise alt (ft)", "Altitude de cruzeiro (ft)"), Api.field(this, "cruise"), false, true);
         EditText route = addField(card, Api.t(this, "Route (optional)", "Rota (opcional)"), Api.field(this, "route"), true, false);
-        extra = new EditText[]{dep, arr, deprwy, arrrwy, model, livery, cruise, route};   // same order as EXTRA_KEYS
+        LinearLayout r3 = fieldRow(card);
+        EditText sid = addField(r3, Api.t(this, "SID (e.g. AMVU5A)", "SID (ex. AMVU5A)"), Api.field(this, "sid"), true, false);
+        EditText star = addField(r3, Api.t(this, "STAR (e.g. DOTK1A)", "STAR (ex. DOTK1A)"), Api.field(this, "star"), true, false);
+        extra = new EditText[]{dep, arr, deprwy, arrrwy, model, livery, cruise, route, sid, star};   // same order as EXTRA_KEYS
 
         android.text.TextWatcher tw = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
@@ -1356,6 +1359,8 @@ public class MainActivity extends Activity {
                         if (!p.callsign.isEmpty()) callsignBox.setText(p.callsign);
                         String[] v = {p.dep, p.arr, p.depRwy, p.arrRwy, p.model, p.reg, p.cruise, p.route};   // same order as EXTRA_KEYS (livery field = registration)
                         for (int i = 0; i < v.length; i++) if (v[i] != null && !v[i].isEmpty()) extra[i].setText(v[i]);
+                        extra[8].setText(p.sid);   // SID / STAR always follow the imported plan (empty = none), no stale procedure from the last flight
+                        extra[9].setText(p.star);
                         SimBrief.store(MainActivity.this, p);
                         Toast.makeText(MainActivity.this, Api.t(MainActivity.this, "Imported ", "Importado ") + p.dep + " \u2192 " + p.arr
                                 + (p.points.length() > 1 ? " (" + p.points.length() + Api.t(MainActivity.this, " route points)", " pontos de rota)") : ""), Toast.LENGTH_LONG).show();
@@ -1364,7 +1369,7 @@ public class MainActivity extends Activity {
             }
         });
     }
-    private static final String[] EXTRA_KEYS = {"dep", "arr", "deprwy", "arrrwy", "model", "livery", "cruise", "route"};
+    private static final String[] EXTRA_KEYS = {"dep", "arr", "deprwy", "arrrwy", "model", "livery", "cruise", "route", "sid", "star"};
 
     /** Horizontal row that holds two fields side by side. */
     private LinearLayout fieldRow(LinearLayout parent) {

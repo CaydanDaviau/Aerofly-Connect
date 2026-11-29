@@ -6,8 +6,10 @@ function thin(all, max) {
   const out = []; for (let i = 0; i < max; i++) out.push(all[Math.round(i * (n - 1) / (max - 1))]); return out;
 }
 
+const cleanProc = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+
 function parse(j) {
-  const p = { error: "", callsign: "", dep: "", arr: "", depRwy: "", arrRwy: "", model: "", cruise: "", route: "", points: [] };
+  const p = { error: "", callsign: "", dep: "", arr: "", depRwy: "", arrRwy: "", model: "", cruise: "", route: "", sid: "", star: "", points: [] };
   try {
     const st = (j.fetch && j.fetch.status) || "";
     if (st && !String(st).toLowerCase().startsWith("success")) {
@@ -21,14 +23,21 @@ function parse(j) {
     p.callsign = String(a.callsign || "").toUpperCase();
     if (!p.callsign) p.callsign = (String(g.icao_airline || "") + String(g.flight_number || "")).toUpperCase();
     p.cruise = String(g.initial_altitude || ""); p.route = String(g.route || "");
+    p.sid = cleanProc(g.sid_ident); p.star = cleanProc(g.star_ident);
     p.model = String(ac.icaocode || "").toUpperCase(); p.reg = String(ac.reg || "").toUpperCase();
     if (!p.dep || !p.arr) { p.error = "noplan"; return p; }
     let fx = j.navlog && j.navlog.fix; if (fx && !Array.isArray(fx)) fx = [fx];
     const all = [];
-    for (const f of fx || []) {
+    // fixes flagged is_sid_star: before the first enroute fix = SID ("S"), after the last one = STAR ("A")
+    const list = fx || [], isProc = f => String(f.is_sid_star || "0") === "1" && f.type !== "apt";
+    let first = -1, last = -1;
+    list.forEach((f, i) => { if (f.type !== "apt" && String(f.is_sid_star || "0") !== "1") { if (first < 0) first = i; last = i; } });
+    list.forEach((f, i) => {
       const la = parseFloat(f.pos_lat), lo = parseFloat(f.pos_long);
-      if (Number.isFinite(la) && Number.isFinite(lo)) all.push([la, lo, parseInt(f.altitude_feet) || 0, String(f.ident || "")]);
-    }
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) return;
+      const flag = isProc(f) ? (first < 0 ? (i < list.length / 2 ? "S" : "A") : i < first ? "S" : i > last ? "A" : "") : "";
+      all.push([la, lo, parseInt(f.altitude_feet) || 0, String(f.ident || ""), flag]);
+    });
     p.points = thin(all, MAX_POINTS);
   } catch (e) { p.error = "bad"; }
   return p;

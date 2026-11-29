@@ -3,7 +3,7 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 
 const DEFAULTS = {
   key: "", token: "", acctName: "", group: "", mode: "expert", lang: "", simSource: "udp", simIp: "", simbrief: "",
-  flight: { callsign: "", dep: "", arr: "", deprwy: "", arrrwy: "", model: "", livery: "", cruise: "", route: "" },
+  flight: { callsign: "", dep: "", arr: "", deprwy: "", arrrwy: "", model: "", livery: "", cruise: "", route: "", sid: "", star: "" },
   sbRoute: null, crashUntil: 0, cache: {}, overlay: true, autoAtc: true, ov: null, browser: false,
 };
 

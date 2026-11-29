@@ -87,6 +87,7 @@ class Flight {
         put(plan, "callsign", f.callsign.toUpperCase()); put(plan, "departure_airport", f.dep.toUpperCase()); put(plan, "arrival_airport", f.arr.toUpperCase());
         put(plan, "departure_runway", f.deprwy.toUpperCase()); put(plan, "arrival_runway", f.arrrwy.toUpperCase());
         put(plan, "cruise_altitude", f.cruise); put(plan, "flightplan_route", f.route);
+        put(plan, "sid", String(f.sid || "").toUpperCase()); put(plan, "star", String(f.star || "").toUpperCase());
         this.planSent = (await this.api.request("PUT", "/api/flightplan", plan)).code < 400;
       }
       if (this.planSent && !this.routeSent) {

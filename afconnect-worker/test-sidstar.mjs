@@ -1,0 +1,16 @@
+import { TEST } from "./src/index.js";
+let fail = 0; const ok = (n, c) => { console.log((c ? "PASS " : "FAIL ") + n); if (!c) fail++; };
+const P = TEST.procOf;
+const r = "AMVU5A NUXEL UZ23 UTLEV UZ88 DOTKU DOTK1A";
+ok("route text sid", P({ flightplan_route: r }).sid === "AMVU5A");
+ok("route text star", P({ flightplan_route: r }).star === "DOTK1A");
+ok("DCT start = no SID", P({ flightplan_route: "DCT NUXEL UZ23 UTLEV DOTK1A" }).sid === "");
+ok("airways/fixes are not procedures", P({ flightplan_route: "NUXEL UZ23 UTLEV UZ88 DOTKU" }).star === "" && P({ flightplan_route: "NUXEL UZ23 UTLEV UZ88 DOTKU" }).sid === "");
+ok("fields win over route", P({ sid: "abc1a", star: "xyz2b", flightplan_route: r }).sid === "ABC1A" && P({ sid: "abc1a", star: "xyz2b", flightplan_route: r }).star === "XYZ2B");
+ok("one field + route fallback", P({ sid: "ABC1A", flightplan_route: r }).star === "DOTK1A");
+ok("empty plan", P({}).sid === "" && P(null).star === "");
+const c = { route: { points: [[0, 0, 0, "A"], [0, 1, 0, "B"], [0, 2, 0, "C"]] } };
+const d = TEST.routeToGo(c, { latitude: 0, longitude: 0.5 }, 1);
+ok("route to go ~90 nm", d > 85 && d < 95);
+ok("no route -> null", TEST.routeToGo({}, { latitude: 0, longitude: 0 }, 0) === null);
+console.log(fail ? fail + " FAIL" : "all pass"); process.exit(fail ? 1 : 0);

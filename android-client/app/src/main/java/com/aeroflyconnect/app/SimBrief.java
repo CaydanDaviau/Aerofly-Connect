@@ -23,8 +23,8 @@ final class SimBrief {
     /** Parsed plan. error != null means nothing usable (see ERR_* codes). */
     static final class Plan {
         String error;
-        String callsign = "", dep = "", arr = "", depRwy = "", arrRwy = "", model = "", reg = "", cruise = "", route = "";
-        JSONArray points = new JSONArray();   // [[lat, lon, alt_ft, ident], ...]
+        String callsign = "", dep = "", arr = "", depRwy = "", arrRwy = "", model = "", reg = "", cruise = "", route = "", sid = "", star = "";
+        JSONArray points = new JSONArray();   // [[lat, lon, alt_ft, ident, flag], ...]  flag "S" = SID fix, "A" = STAR fix, "" = other
     }
 
     static final String ERR_NET = "net", ERR_USER = "user", ERR_NOPLAN = "noplan", ERR_BAD = "bad";
@@ -89,6 +89,8 @@ final class SimBrief {
                 if (p.callsign.isEmpty()) p.callsign = (gen.optString("icao_airline", "") + gen.optString("flight_number", "")).toUpperCase();
                 p.cruise = gen.optString("initial_altitude", "");
                 p.route = gen.optString("route", "");
+                p.sid = cleanProc(gen.optString("sid_ident", ""));
+                p.star = cleanProc(gen.optString("star_ident", ""));
             }
             if (ac != null) { p.model = ac.optString("icaocode", "").toUpperCase(); p.reg = ac.optString("reg", "").toUpperCase(); }
             if (p.dep.isEmpty() || p.arr.isEmpty()) { p.error = ERR_NOPLAN; return p; }
@@ -98,13 +100,25 @@ final class SimBrief {
             JSONArray fixes = fx instanceof JSONArray ? (JSONArray) fx : new JSONArray();
             if (fx instanceof JSONObject) fixes.put(fx);
             JSONArray all = new JSONArray();
-            for (int i = 0; i < fixes.length(); i++) {
+            // fixes flagged is_sid_star: before the first enroute fix = SID, after the last one = STAR
+            int first = -1, last = -1, n = fixes.length();
+            for (int i = 0; i < n; i++) {
+                JSONObject f = fixes.optJSONObject(i);
+                if (f == null || "apt".equals(f.optString("type", "")) || "1".equals(f.optString("is_sid_star", "0"))) continue;
+                if (first < 0) first = i;
+                last = i;
+            }
+            for (int i = 0; i < n; i++) {
                 JSONObject f = fixes.optJSONObject(i);
                 if (f == null) continue;
                 double la = f.optDouble("pos_lat", Double.NaN), lo = f.optDouble("pos_long", Double.NaN);
                 if (Double.isNaN(la) || Double.isNaN(lo)) continue;
                 JSONArray pt = new JSONArray();
                 pt.put(la); pt.put(lo); pt.put(f.optInt("altitude_feet", 0)); pt.put(f.optString("ident", ""));
+                String flag = "";
+                if ("1".equals(f.optString("is_sid_star", "0")) && !"apt".equals(f.optString("type", "")))
+                    flag = first < 0 ? (i < n / 2 ? "S" : "A") : i < first ? "S" : i > last ? "A" : "";
+                pt.put(flag);
                 all.put(pt);
             }
             p.points = thin(all, MAX_POINTS);
@@ -112,6 +126,11 @@ final class SimBrief {
             p.error = ERR_BAD;
         }
         return p;
+    }
+
+    static String cleanProc(String v) {
+        String s = v == null ? "" : v.toUpperCase().replaceAll("[^A-Z0-9]", "");
+        return s.length() > 8 ? s.substring(0, 8) : s;
     }
 
     /** Keeps at most max points, spread evenly, always including the first and the last. */

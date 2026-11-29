@@ -230,6 +230,8 @@ public class PilotService extends Service {
                             putIf(plan, "arrival_runway", Api.field(this, "arrrwy").toUpperCase());
                             putIf(plan, "cruise_altitude", Api.field(this, "cruise"));
                             putIf(plan, "flightplan_route", Api.field(this, "route"));
+                            putIf(plan, "sid", Api.field(this, "sid").toUpperCase());
+                            putIf(plan, "star", Api.field(this, "star").toUpperCase());
                             int pc = Api.send("PUT", "/api/flightplan", plan.toString(), key);
                             planSent = pc < 400;
                         }

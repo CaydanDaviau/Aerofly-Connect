@@ -186,6 +186,36 @@ function ilsPos(ils, la, lo) {
 }
 const n180 = a => { a = ((a % 360) + 360) % 360; return a > 180 ? a - 360 : a; };
 
+// ---- SID / STAR: the pilot's plan fields `sid` / `star`, else taken from the route text (first / last token, e.g. AMVU5A ... DOTK1A; a leading DCT means no SID)
+const PROC_RE = /^[A-Z]{3,6}\d[A-Z]?$/;
+const cleanProc = v => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+function procOf(plan) {
+  plan = plan || {};
+  let sid = cleanProc(plan.sid), star = cleanProc(plan.star);
+  if (!sid || !star) {
+    const t = String(plan.flightplan_route || "").toUpperCase().split(/\s+/).filter(Boolean);
+    if (t.length >= 2) {
+      if (!sid && t[0] !== "DCT" && PROC_RE.test(t[0])) sid = t[0];
+      if (!star && PROC_RE.test(t[t.length - 1]) && t[t.length - 1] !== sid) star = t[t.length - 1];
+    }
+  }
+  return { sid, star };
+}
+TEST.procOf = procOf;
+// nm still to fly along the stored route (from the aircraft to the route's last point); null without a usable route
+function routeToGo(c, p, wpi) {
+  const pts = c && c.route && c.route.points;
+  if (!pts || pts.length < 2 || !Number.isFinite(wpi)) return null;
+  const la = Number(p.latitude), lo = Number(p.longitude);
+  if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
+  const hav = (a, b, c2, d) => haversineMi(a, b, c2, d) * 0.868976;
+  const i = Math.max(0, Math.min(pts.length - 1, wpi));
+  let sum = hav(la, lo, pts[i][0], pts[i][1]);
+  for (let k = i; k + 1 < pts.length; k++) sum += hav(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1]);
+  return sum;
+}
+TEST.routeToGo = routeToGo;
+
 // ---- Auto-ATC (basic clearances for pilots when no human controller covers the airport) ----
 // Newest released app versions: bump when a new APK / PC build is published; clients older than this show an update notice.
 const FLIGHT_MIN_AIR_S = 180;   // airborne at least 3 min, then touchdown (no crash) = flight completed
@@ -201,9 +231,11 @@ const tunedTo = (a, b) => !a || !b || a === b;
 const fqPick = (str, types) => { const m = {}; for (const kv of String(str || "").split(";")) { const [k, v] = kv.split("="); if (k && v && /^\d{3}\.\d{1,3}$/.test(v)) m[k] = v; } for (const t of types) if (m[t]) return m[t]; return ""; };
 const PHRASE = {
   en: {
-    clearance: (dest, r, sq, init, q) => `Startup approved, cleared ${dest ? "to " + dest + ", " : ""}flight planned route${r ? ", departure runway " + r : ""}${init ? ", initial climb " + init : ""}, squawk ${sq}${q ? ", QNH " + q : ""}`,
+    clearance: (dest, r, sq, init, q, sid) => `Startup approved, cleared ${dest ? "to " + dest + ", " : ""}${sid ? "via " + sid + " departure, " : ""}flight planned route${r ? ", departure runway " + r : ""}${init ? ", initial climb " + init : ""}, squawk ${sq}${q ? ", QNH " + q : ""}`,
     wind: w => `Wind ${w}`, qnh: q => `QNH ${q}`, noSpd: "No ATC speed restrictions", spd: k => `Reduce speed to ${k} knots`,
     tod: (a, q, r) => `Descend to ${a}${q ? ", QNH " + q : ""}${r ? ", expect ILS runway " + r : ""}`,
+    todVia: (s, a, q, r) => `Descend via STAR ${s} to ${a}${q ? ", QNH " + q : ""}${r ? ", expect ILS runway " + r : ""}`,
+    climbVia: (s, a) => `Climb via SID ${s} to ${altSay(a)}`,
     taxiClr: "Taxi to the holding point",
     taxi: r => r ? `Taxi to holding point runway ${r}` : "Taxi to the holding point",
     pushback: (r, f) => `Startup and pushback approved${f ? ", facing " + f : ""}${r ? ", expect runway " + r : ""}`,
@@ -238,9 +270,11 @@ const PHRASE = {
     vLand: r => `Landing without clearance${r ? " on runway " + r : ""}, vacate the runway`,
   },
   pt: {
-    clearance: (dest, r, sq, init, q) => `Partida autorizada, autorizado${dest ? " para " + dest : ""}, rota do plano de voo${r ? ", pista de saída " + r : ""}${init ? ", subida inicial " + init : ""}, código ${sq}${q ? ", QNH " + q : ""}`,
+    clearance: (dest, r, sq, init, q, sid) => `Partida autorizada, autorizado${dest ? " para " + dest : ""}${sid ? " via " + sid : ""}, rota do plano de voo${r ? ", pista de saída " + r : ""}${init ? ", subida inicial " + init : ""}, código ${sq}${q ? ", QNH " + q : ""}`,
     wind: w => `Vento ${w}`, qnh: q => `QNH ${q}`, noSpd: "Sem restrição de velocidade do ATC", spd: k => `Reduza a velocidade para ${k} nós`,
     tod: (a, q, r) => `Desça para ${a}${q ? ", QNH " + q : ""}${r ? ", espere ILS pista " + r : ""}`,
+    todVia: (s, a, q, r) => `Desça via STAR ${s} para ${a}${q ? ", QNH " + q : ""}${r ? ", espere ILS pista " + r : ""}`,
+    climbVia: (s, a) => `Suba via SID ${s} para ${a >= TRANS_ALT ? altSay(a) : a + " pés"}`,
     taxiClr: "Táxi para o ponto de espera",
     taxi: r => r ? `Táxi para o ponto de espera da pista ${r}` : "Táxi para o ponto de espera",
     pushback: (r, f) => `Partida e pushback autorizados${f ? ", de frente para " + f : ""}${r ? ", espere a pista " + r : ""}`,
@@ -439,7 +473,7 @@ export class Hub {
     const nm = (a, b) => haversineMi(la, lo, a, b) * 0.868976;
     const w = st.wp && st.wp.at === c.route.at ? st.wp : (st.wp = { at: c.route.at, i: 0, off: 0, said: 0 });
     const id = i => String(pts[i][3] || "").trim();
-    const named = i => /^[A-Z0-9]{2,7}$/.test(id(i)) && !/^[A-Z]{4}$/.test(id(i));   // skip airport idents / blanks
+    const named = i => /^[A-Z0-9]{2,7}$/.test(id(i)) && !/^[A-Z]{4}$/.test(id(i)) && !pts[i][4];   // skip airport idents / blanks / SID and STAR fixes (flag S / A)
     // advance: first fix not yet reached (within 4 nm or already passed along the leg)
     while (w.i < pts.length - 1 && nm(pts[w.i][0], pts[w.i][1]) < 4) w.i++;
     if (cur !== "air") { w.i = 0; w.off = 0; w.init = false; return; }
@@ -976,14 +1010,15 @@ export class Hub {
       }
       if (Number(p.arr_nm) > 6) st.calls.ga = false;
       const an = Number(p.arr_nm), alt = Number(p.altitude_ft) || 0, cruise = parseAlt(plan.cruise_altitude);
+      const togo = c.route && st.wp ? routeToGo(c, p, st.wp.i) : null;   // distance along the route (STAR included), better than the straight line for top of descent
       if (st.retry && now > st.retry.at) { st.calls[st.retry.k] = false; st.retry = null; }
       // proactive climb to the planned cruise level once established after departure, then "no speed restrictions" through 10000
-      if (st.calls.dep && cruise > 6000 && !st.calls.cl && alt > 2500 && alt < cruise - 1000) { st.calls.cl = true; st.alt = { ft: cruise, at: now }; say(ph.climb(cruise), false, null, "climb"); }
+      if (st.calls.dep && cruise > 6000 && !st.calls.cl && alt > 2500 && alt < cruise - 1000) { st.calls.cl = true; st.alt = { ft: cruise, at: now }; const sidN = procOf(plan).sid; say(sidN && ph.climbVia ? ph.climbVia(sidN, cruise) : ph.climb(cruise), false, null, "climb"); }
       if (st.calls.cl && !st.calls.nospd && alt > 10000) { st.calls.nospd = true; say(ph.noSpd, false); }
       // top of descent (3 nm per 1000 ft to 5000 plus 10 nm): descend to the transition altitude with QNH and the expected approach
-      if (arr && cruise > 6000 && !st.calls.tod && alt > TRANS_ALT + 500 && Number.isFinite(an) && p.arr_nm !== null && p.arr_nm !== undefined && an > 14 && an <= (alt - TRANS_ALT) / 1000 * 3 + 10) {
+      if (arr && cruise > 6000 && !st.calls.tod && alt > TRANS_ALT + 500 && Number.isFinite(an) && p.arr_nm !== null && p.arr_nm !== undefined && an > 14 && ((Number.isFinite(togo) ? togo : an) <= (alt - TRANS_ALT) / 1000 * 3 + 10)) {
         st.calls.tod = true; st.alt = { ft: TRANS_ALT, at: now };
-        const w = this.wxNow(arr); say(ph.tod(TRANS_ALT + " feet", w && w.qnh ? w.qnh : "", cleanRunway(plan.arrival_runway)), false, null, "tod");
+        const w = this.wxNow(arr), starN = procOf(plan).star, tq = w && w.qnh ? w.qnh : "", trw = cleanRunway(plan.arrival_runway); say(starN && ph.todVia ? ph.todVia(starN, TRANS_ALT + " feet", tq, trw) : ph.tod(TRANS_ALT + " feet", tq, trw), false, null, "tod");
       }
       // traffic information (one call per tick, 2 min per pair, nothing during the TA/RA window)
       if (now > st.grace) {
@@ -1420,13 +1455,16 @@ export class Hub {
     // sequence: the nearest aircraft ahead on the same runway
     const arr = up((c.plan || {}).arrival_airport);
     let ahead = 0, lead = null;
+    const dgo = x => x.route && x.st && x.st.wp ? routeToGo(x, x.pos, x.st.wp.i) : null;   // distance along the route (STAR included) when both aircraft have one
+    const myG = dgo(c);
     for (const [k2, o] of this.clients) {
       if (k2 === key || !o.pos || !o.st || !o.st.ils || o.pos.phase !== "air" || now - o.seen > 15_000 || secOf(o) !== secOf(c) || up((o.plan || {}).arrival_airport) !== arr || o.st.ils.rwy !== I.rwy) continue;
       const q = ilsPos(o.st.ils, Number(o.pos.latitude), Number(o.pos.longitude));
-      if (q.along > 0 && q.along < along) { ahead++; if (!lead || q.along > lead.along) lead = { along: q.along, o }; }
+      const oG = myG !== null ? dgo(o) : null, mine = oG !== null ? myG : along, theirs = oG !== null ? oG : q.along;
+      if (q.along > 0 && theirs < mine) { ahead++; if (!lead || theirs > lead.along) lead = { along: theirs, mine, o }; }
     }
     if (lead) {
-      const gap = Math.round(along - lead.along), who = String(lead.o.pos.airplane_model || "").replace(/[^\w .\/-]/g, "").trim().slice(0, 20) || normCallsign(lead.o.plan.callsign ?? lead.o.pos.callsign);
+      const gap = Math.round(lead.mine - lead.along), who = String(lead.o.pos.airplane_model || "").replace(/[^\w .\/-]/g, "").trim().slice(0, 20) || normCallsign(lead.o.plan.callsign ?? lead.o.pos.callsign);
       say(ph.seq(ahead + 1, who, gap), false);
       if (gap < 5) say(ph.spd(180), false, null, "spd");
     }
@@ -1963,7 +2001,7 @@ export class Hub {
           await this.ctx.storage.put("sq:" + c.pos.icao_address, c.assigned);
         }
         const cr = parseAlt(plan.cruise_altitude), init = cr && cr < TRANS_ALT ? altSay(cr) : (cr ? TRANS_ALT + " feet" : "");
-        text = ph.clearance(dest, rwy, sq, init, qnh);
+        text = ph.clearance(dest, rwy, sq, init, qnh, procOf(plan).sid);
       } else if (type === "pushback") {
         text = ph.pushback(rwy, faceSay(rwy, lang)); st.pushed = now;
       } else if (type === "taxi") {
@@ -2535,6 +2573,8 @@ export class Hub {
       const plan = {};
       for (const [k, v] of Object.entries(d).slice(0, 30))
         if (["string", "number", "boolean"].includes(typeof v)) plan[k] = typeof v === "string" ? v.slice(0, 500) : v;
+      if ("sid" in plan) plan.sid = cleanProc(plan.sid);
+      if ("star" in plan) plan.star = cleanProc(plan.star);
       const c = this.clients.get(key) || {};
       const esl = this.evSlotOf(key, Date.now()); if (esl) this.evPlan(plan, esl);   // signed up to an event slot: the slot's plan replaces the pilot's
       c.plan = plan; c.seen = Date.now(); c.route = null;   // a new plan drops the old SimBrief route (the app sends the route right after)
@@ -2558,7 +2598,7 @@ export class Hub {
         const la = Number(q[0]), lo = Number(q[1]);
         if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) continue;
         const al = Number(q[2]);
-        pts.push([Math.round(la * 1e5) / 1e5, Math.round(lo * 1e5) / 1e5, Number.isFinite(al) ? Math.round(al) : null, String(q[3] ?? "").slice(0, 12)]);
+        pts.push([Math.round(la * 1e5) / 1e5, Math.round(lo * 1e5) / 1e5, Number.isFinite(al) ? Math.round(al) : null, String(q[3] ?? "").slice(0, 12), q[4] === "S" || q[4] === "A" ? q[4] : ""]);
       }
       if (pts.length < 2) return json({ error: "need at least 2 valid points" }, 400);
       const route = { points: pts, route: typeof d.route === "string" ? d.route.slice(0, 1500) : "", at: Date.now() };
