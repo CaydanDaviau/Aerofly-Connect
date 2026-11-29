@@ -8,6 +8,7 @@ import android.graphics.RectF;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.animation.ValueAnimator;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -160,6 +161,7 @@ final class Overlay {
                 h.removeCallbacksAndMessages(null);
                 typing = false;
                 atisOpen = false;
+                if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
                 if (mini != null) { mini.destroy(); mini = null; }
                 if (micRec) { micRec = false; if (micLive) LiveVoice.stopTx(); else Mic.stop(); }
                 try { ctx.unregisterComponentCallbacks(cfgCb); } catch (Exception ignored) { }
@@ -922,6 +924,56 @@ final class Overlay {
         return big ? Math.max(dp(PW), Math.min(dp(580), Math.round(dm.widthPixels * 0.72f))) : dp(PW);
     }
 
+
+    private ValueAnimator swayAnim;
+    private boolean tabletOn;
+
+    /** "Tablet" look for the enlarged panel: bezel, 8 deg tilt, rise animation, constant tiny sway (fixed animation, no sensors). */
+    private void applyTablet(boolean on, boolean animate) {
+        if (panel == null) return;
+        if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
+        if (!on) {
+            tabletOn = false;
+            panel.setPadding(dp(6), dp(2), dp(6), dp(6));
+            panel.setBackground(Ui.shape(ctx, 0xEB012C33, Ui.STROKE, 12));
+            panel.setRotationX(0); panel.setRotationY(0); panel.setTranslationY(0); panel.setAlpha(1f);
+            panel.setElevation(0);
+            return;
+        }
+        final boolean first = !tabletOn;
+        tabletOn = true;
+        panel.setPadding(dp(11), dp(7), dp(11), dp(11));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(20));
+        g.setColor(0xF2121A1D);
+        g.setStroke(dp(2), 0x88C8D4D8);
+        panel.setBackground(g);
+        panel.setElevation(dp(10));
+        panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
+        final int w = panel.getWidth(), hh = panel.getHeight();
+        panel.setPivotX(w > 0 ? w / 2f : dp(200)); panel.setPivotY(hh > 0 ? hh : dp(300));
+        final float tilt = 8f, dy = dp(2);
+        final long t0 = System.currentTimeMillis();
+        final boolean rise = animate && first;
+        swayAnim = ValueAnimator.ofFloat(0f, 1f);
+        swayAnim.setDuration(1000);
+        swayAnim.setRepeatCount(ValueAnimator.INFINITE);
+        swayAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                if (panel == null) return;
+                double t = (System.currentTimeMillis() - t0) / 1000.0;
+                float k = rise ? Math.min(1f, (float) (t / 0.35)) : 1f;
+                float e = 1f - (1f - k) * (1f - k);
+                float sx = (float) (0.6 * Math.sin(t * 0.9)), sy = (float) (1.0 * Math.sin(t * 0.6 + 1.3));
+                panel.setRotationX((tilt + sx) * e + 62f * (1f - e));
+                panel.setRotationY(sy * e);
+                panel.setTranslationY((float) (dy * Math.sin(t * 0.8)) * e + dp(40) * (1f - e));
+                panel.setAlpha(0.2f + 0.8f * e);
+            }
+        });
+        swayAnim.start();
+    }
+
     /** Switch between the compact panel and the large one (radio log, later checklists). */
     private void toggleBig() {
         big = !big;
@@ -930,7 +982,8 @@ final class Overlay {
         endTyping();
         refresh();
         clamp();
-        root.post(new Runnable() { @Override public void run() { clamp(); } });
+        applyTablet(big && expanded, true);
+        root.post(new Runnable() { @Override public void run() { clamp(); if (tabletOn && panel != null) { panel.setPivotX(panel.getWidth() / 2f); panel.setPivotY(panel.getHeight()); } } });
         h.postDelayed(new Runnable() { @Override public void run() { clamp(); } }, 150);
     }
 
@@ -1120,7 +1173,8 @@ final class Overlay {
         lp.height = e ? WindowManager.LayoutParams.WRAP_CONTENT : dp(34);
         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
         root.post(new Runnable() { @Override public void run() { clamp(); } });
-        h.postDelayed(new Runnable() { @Override public void run() { clamp(); } }, 150);   // after the panel has been measured
+        applyTablet(big && e, true);
+        h.postDelayed(new Runnable() { @Override public void run() { clamp(); if (tabletOn && panel != null) { panel.setPivotX(panel.getWidth() / 2f); panel.setPivotY(panel.getHeight()); } } }, 150);   // after the panel has been measured
     }
 
     // ---------- content ----------
