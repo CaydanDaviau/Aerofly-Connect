@@ -88,9 +88,7 @@ final class Overlay {
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
     private int logVer = -1;
-    private LinearLayout logCard, menuCard, freqBox, pRow, guideRow;
-    private TextView guideInfo;
-    private Button bGuideTest;
+    private LinearLayout logCard, menuCard, freqBox, pRow;
     private TextView menuTitle, logChip;
     private boolean menuBuilt, logEmpty = true;
     private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink;
@@ -1019,48 +1017,6 @@ final class Overlay {
         tLink.setPadding(dp(2), dp(4), dp(2), 0);
         flightPane.addView(tLink);
 
-        guideRow = new LinearLayout(ctx);
-        guideRow.setOrientation(LinearLayout.VERTICAL);
-        TextView gt = new TextView(ctx);
-        gt.setText(Api.t(ctx, "TAXI GUIDE \u00B7 CALIBRATION", "GUIA DE T\u00C1XI \u00B7 CALIBRA\u00C7\u00C3O"));
-        gt.setTextSize(9); gt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); gt.setTextColor(Ui.DIM);
-        gt.setPadding(dp(2), dp(4), 0, dp(2));
-        guideRow.addView(gt);
-        LinearLayout g1 = new LinearLayout(ctx);
-        g1.setOrientation(LinearLayout.HORIZONTAL);
-        String[] gl = { "Hor\u2212", "Hor+", "FOV\u2212", "FOV+", "Eye\u2212", "Eye+" };
-        final int[][] gd = { { 0, 0, -2 }, { 0, 0, 2 }, { -5, 0, 0 }, { 5, 0, 0 }, { 0, -5, 0 }, { 0, 5, 0 } };
-        for (int gi = 0; gi < gl.length; gi++) {
-            final int[] d = gd[gi];
-            Button gb = small(gl[gi], Ui.SECONDARY);
-            gb.setTextSize(10);
-            gb.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    Api.setGuide(ctx, Api.guideFov(ctx) + d[0], Api.guideEye(ctx) + d[1], Api.guideHor(ctx) + d[2]);
-                    GuideOverlay.poke(); refresh();
-                }
-            });
-            g1.addView(gb, weight());
-        }
-        guideRow.addView(g1);
-        LinearLayout g2 = new LinearLayout(ctx);
-        g2.setOrientation(LinearLayout.HORIZONTAL);
-        g2.setGravity(Gravity.CENTER_VERTICAL);
-        bGuideTest = small("", Ui.SECONDARY);
-        bGuideTest.setTextSize(10);
-        bGuideTest.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { GuideOverlay.test = !GuideOverlay.test; GuideOverlay.poke(); refresh(); }
-        });
-        g2.addView(bGuideTest, new LinearLayout.LayoutParams(0, dp(30), 1.2f));
-        guideInfo = new TextView(ctx);
-        guideInfo.setTextSize(9); guideInfo.setTextColor(Ui.DIM); guideInfo.setGravity(Gravity.CENTER);
-        g2.addView(guideInfo, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
-        LinearLayout.LayoutParams g2p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        g2p.topMargin = dp(2);
-        guideRow.addView(g2, g2p);
-        guideRow.setVisibility(View.GONE);
-        flightPane.addView(guideRow);
-
         LinearLayout seg = new LinearLayout(ctx);
         segRow = seg;
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -1229,11 +1185,6 @@ final class Overlay {
         bProc.setVisibility(big ? View.GONE : View.VISIBLE);
         freqBox.setVisibility(View.VISIBLE);
         menuCard.setVisibility(big && hideTabs && it == null ? View.GONE : View.VISIBLE);
-        guideRow.setVisibility(GuideOverlay.active && !miniView ? View.VISIBLE : View.GONE);
-        if (GuideOverlay.active) {
-            guideInfo.setText("FOV " + Api.guideFov(ctx) + "\u00B0 \u00B7 " + Api.t(ctx, "Eye ", "Olho ") + (Api.guideEye(ctx) / 10.0) + " m \u00B7 Hor " + Api.guideHor(ctx) + "%");
-            bGuideTest.setText(GuideOverlay.test ? Api.t(ctx, "Test: on", "Teste: lig.") : Api.t(ctx, "Test line", "Linha de teste"));
-        }
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
         bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : Ui.STROKE);
         atisBox.setVisibility(atisOpen ? View.VISIBLE : View.GONE);

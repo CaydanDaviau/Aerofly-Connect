@@ -28,7 +28,6 @@ public class PilotService extends Service {
     static volatile boolean hasPos;
     static volatile double lastLat, lastLon, lastHdg, lastGs, lastAlt, lastVs;
     static volatile long lastPosAt;
-    private GuideOverlay guide;
 
     static volatile boolean mapShown;
     /** The overlay's mini map is showing: traffic is wanted like for the full map. */
@@ -128,7 +127,6 @@ public class PilotService extends Service {
 
         inst = this;
         RadioLog.clear(); Phase.reset(); evAt = 0; evLine = ""; emergency = false; wasAir = false; fqDep = ""; fqArr = ""; contact = "";
-        if (GuideOverlay.allowed(this)) { guide = new GuideOverlay(this); guide.show(); }   // added first = drawn under the ATC window
         if (Overlay.allowed(this)) { overlay = new Overlay(this); overlay.show(); }
 
         RadioPlayer.start(this, "pilot");   // background radio (only plays if enabled in Settings)
@@ -280,7 +278,6 @@ public class PilotService extends Service {
             Phase.reset();
             trafficJson = null; trafficAt = 0;
             if (overlay != null) { overlay.hide(); overlay = null; }
-            if (guide != null) { guide.hide(); guide = null; }
             PipReply.clear();
             simState = "-";
             if (wl != null && wl.isHeld()) wl.release();
@@ -652,7 +649,6 @@ public class PilotService extends Service {
     public void onDestroy() {
         stopFlag = true;
         if (overlay != null) overlay.hide();
-        if (guide != null) { guide.hide(); guide = null; }
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }

@@ -838,14 +838,6 @@ public class MainActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setOverlayOn(MainActivity.this, on); }
                 }));
-        ov.addView(sw(Api.t(this, "Taxi guide: paint the taxi route over the sim (beta)", "Guia de táxi: pintar a rota sobre o simulador (beta)"), Api.guideOn(this),
-                new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setGuideOn(MainActivity.this, on); }
-                }));
-        TextView gHint = dim(Api.t(this, "Assumes you look straight ahead. Calibrate with the Guide buttons on the Flight tab of the ATC window.",
-                "Assume que você olha para frente. Calibre com os botões Guia na aba Voo da janela do ATC."), 13);
-        gHint.setPadding(0, pad / 4, 0, 0);
-        ov.addView(gHint);
         boolean granted = Settings.canDrawOverlays(this);
         TextView ovState = dim(granted
                 ? Api.t(this, "Permission granted. Takes effect at the next Start.", "Permissão concedida. Vale a partir do próximo Iniciar.")
