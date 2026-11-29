@@ -29,6 +29,7 @@ public class PilotService extends Service {
     static volatile double lastLat, lastLon, lastHdg, lastGs, lastAlt, lastVs;
     static volatile long lastPosAt;
     private GuideOverlay guide;
+    private TurnChip chip;
 
     static volatile boolean mapShown;
     /** The overlay's mini map is showing: traffic is wanted like for the full map. */
@@ -128,6 +129,7 @@ public class PilotService extends Service {
 
         inst = this;
         RadioLog.clear(); Phase.reset(); evAt = 0; evLine = ""; emergency = false; wasAir = false; fqDep = ""; fqArr = ""; contact = "";
+        if (TurnChip.allowed(this)) { chip = new TurnChip(this); chip.show(); }
         if (GuideOverlay.allowed(this)) { guide = new GuideOverlay(this); guide.show(); }   // added first = drawn under the ATC window
         if (Overlay.allowed(this)) { overlay = new Overlay(this); overlay.show(); }
 
@@ -281,6 +283,7 @@ public class PilotService extends Service {
             trafficJson = null; trafficAt = 0;
             if (overlay != null) { overlay.hide(); overlay = null; }
             if (guide != null) { guide.hide(); guide = null; }
+            if (chip != null) { chip.hide(); chip = null; }
             PipReply.clear();
             simState = "-";
             if (wl != null && wl.isHeld()) wl.release();
@@ -653,6 +656,7 @@ public class PilotService extends Service {
         stopFlag = true;
         if (overlay != null) overlay.hide();
         if (guide != null) { guide.hide(); guide = null; }
+            if (chip != null) { chip.hide(); chip = null; }
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }

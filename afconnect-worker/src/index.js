@@ -528,15 +528,15 @@ export class Hub {
     }
     // route line for the maps: nodes from the aircraft to the hold-short point / stand (cut where a busy runway stops the instruction)
     {
-      const pts = [[from.lat, from.lon]]; const heldNode = held ? heldFrom : null;
+      const pts = [[from.lat, from.lon]], names = [""]; const heldNode = held ? heldFrom : null;
       for (const s of path) {
         const nd = g.nodes.get(s.to); if (!nd) continue;
         if (heldNode !== null && s.from === heldNode) break;
-        pts.push([nd.lat, nd.lon]);
+        pts.push([nd.lat, nd.lon]); names.push(s.e.kind === "rwy" ? "R:" + (s.e.name || "") : (s.e.name || ""));
         if (heldNode !== null && s.to === heldNode) break;
       }
       const last = pts[pts.length - 1];
-      c.taxi = { kind, apt, points: pts.map(q => [Math.round(q[0] * 1e6) / 1e6, Math.round(q[1] * 1e6) / 1e6]), end: { lat: last[0], lon: last[1], label: held ? "HOLD " + held : kind === "out" ? "HOLD " + (rwy || "") : gate ? "GATE " + gate : "GATE" }, held: !!held, at: now, until: now + 20 * 60_000 };
+      c.taxi = { kind, apt, points: pts.map(q => [Math.round(q[0] * 1e6) / 1e6, Math.round(q[1] * 1e6) / 1e6]), names, end: { lat: last[0], lon: last[1], label: held ? "HOLD " + held : kind === "out" ? "HOLD " + (rwy || "") : gate ? "GATE " + gate : "GATE" }, held: !!held, at: now, until: now + 20 * 60_000 };
     }
     const via = parts.join(", ");
     let text = held ? ph.gHold(via, spokenRwy(held)) : kind === "out" ? ph.gTaxiOut(rwy, via) : ph.gTaxiGate(gate, via);
@@ -1643,15 +1643,15 @@ export class Hub {
       if (!to) return json({ error: "no_destination" }, 404);
       const path = from.id === to.id ? [] : taxiRoute(g, from.id, to.id, ex ? noBackRunway(g, ex.rname, hdg, null) : noUturn(g, from.id, pp.latitude, pp.longitude, hdg, gs0, null));
       if (!path) return json({ error: "no_path" }, 404);
-      const pts = [[from.lat, from.lon]];
-      for (const s of path) { const nd = g.nodes.get(s.to); if (nd) pts.push([nd.lat, nd.lon]); }
+      const pts = [[from.lat, from.lon]], names = [""];
+      for (const s of path) { const nd = g.nodes.get(s.to); if (nd) { pts.push([nd.lat, nd.lon]); names.push(s.e.kind === "rwy" ? "R:" + (s.e.name || "") : (s.e.name || "")); } }
       let label = "STOP";
       const st = g.stands.filter(s => s.node === to.id || gDist(s.lat, s.lon, to.lat, to.lon) < 80).sort((a, b) => gDist(a.lat, a.lon, lat, lon) - gDist(b.lat, b.lon, lat, lon))[0];
       if (st) label = st.ref ? "GATE " + st.ref : "GATE";
       else for (const r of g.runways) { const id0 = (r.refs || []).find(x => { return holdNodes(g, x).some(h => h.id === to.id); }); if (id0) { label = "HOLD " + id0; break; } }
       const phd = PHRASE[target.lang === "pt" ? "pt" : "en"], viaD = this.pathWords(path, g, phd), endId = label.startsWith("HOLD ") ? label.slice(5) : "";
       const ttext = !viaD && label === "STOP" ? "" : label.startsWith("HOLD ") ? phd.gHold(viaD, spokenRwy(endId)) : label.startsWith("GATE") ? phd.gTaxiGate(label.slice(5), viaD) : phd.gVia(viaD);
-      const taxi = { text: ttext, kind: "ctl", apt: role.apt, points: pts.map(q => [Math.round(q[0] * 1e6) / 1e6, Math.round(q[1] * 1e6) / 1e6]), end: { lat: to.lat, lon: to.lon, label }, held: false, by: role.name || role.apt, at: Date.now(), until: Date.now() + 20 * 60_000 };
+      const taxi = { text: ttext, kind: "ctl", apt: role.apt, points: pts.map(q => [Math.round(q[0] * 1e6) / 1e6, Math.round(q[1] * 1e6) / 1e6]), names, end: { lat: to.lat, lon: to.lon, label }, held: false, by: role.name || role.apt, at: Date.now(), until: Date.now() + 20 * 60_000 };
       if (!d.preview) { target.taxi = taxi; this.gwCredit(key, icao, Date.now()); if (d.msg === true && ttext) this.addMsg(target, ttext, "msg", {}); }
       return json({ success: true, preview: !!d.preview, ...taxi });
     }

@@ -838,6 +838,10 @@ public class MainActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setOverlayOn(MainActivity.this, on); }
                 }));
+        ov.addView(sw(Api.t(this, "Turn guide: show the next taxi instruction at the top of the screen", "Guia de curvas: mostrar a próxima instrução de táxi no topo da tela"), Api.turnOn(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setTurnOn(MainActivity.this, on); }
+                }));
         ov.addView(sw(Api.t(this, "Taxi guide: paint the taxi route over the sim (beta)", "Guia de táxi: pintar a rota sobre o simulador (beta)"), Api.guideOn(this),
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setGuideOn(MainActivity.this, on); }
