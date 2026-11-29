@@ -88,11 +88,14 @@ final class Overlay {
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
     private int logVer = -1;
+    private LinearLayout logCard, menuCard;
+    private TextView menuTitle, logChip;
+    private boolean menuBuilt, logEmpty = true;
     private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!expanded) return;
-            if (flightTab) updateFlight();
+            if (flightTab || big) updateFlight();
             h.postDelayed(this, 1000);
         }
     };
@@ -433,13 +436,21 @@ final class Overlay {
                     setStatus(Api.t(ctx, "Repeating...", "Repetindo..."), 3000);
                 }
             });
-            for (Button rb : new Button[] { bClr, bPush, bTaxi, bRwy, bRepeat }) {
+            bAtis = small("ATIS", Ui.SECONDARY);
+            bAtis.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleAtis(); } });
+            for (Button rb : new Button[] { bClr, bPush, bTaxi, bRwy, bRepeat, bAtis }) {
+                rb.setAllCaps(false);
                 rb.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                rb.setPadding(dp(8), 0, dp(8), 0);
+                rb.setPadding(dp(8), dp(3), dp(8), dp(3));
                 rb.setTextSize(12);
-                LinearLayout.LayoutParams lpr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(30));
-                lpr.topMargin = dp(2);
-                reqGrid.addView(rb, lpr);
+                rb.setSingleLine(false);
+                rb.setMaxLines(3);
+                rb.setMinHeight(dp(40)); rb.setMinimumHeight(dp(40));
+                rb.setStateListAnimator(null);
+                rb.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
+                LinearLayout.LayoutParams lpr = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                lpr.topMargin = dp(3);
+                if (rb != bAtis) reqGrid.addView(rb, lpr); else rb.setLayoutParams(lpr);
             }
             noProc = new TextView(ctx);
             noProc.setTextSize(10);
@@ -523,8 +534,6 @@ final class Overlay {
                     }
                 }
             });
-            bAtis = small("ATIS", Ui.SECONDARY);
-            bAtis.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleAtis(); } });
             emRow = new LinearLayout(ctx);
             emRow.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams emw = new LinearLayout.LayoutParams(0, dp(30), 1.1f);
@@ -533,9 +542,8 @@ final class Overlay {
             atw.leftMargin = dp(1);
             LinearLayout.LayoutParams pw = new LinearLayout.LayoutParams(0, dp(30), 1.6f);
             pw.rightMargin = dp(1);
-            emRow.addView(bProc, pw);
-            emRow.addView(bAtis, atw);
-            emRow.addView(bEmerg, emw);
+            // Mayday lives in the radio-menu card header; emRow stays unused
+
             LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             ep.topMargin = dp(3);
@@ -770,21 +778,80 @@ final class Overlay {
 
     /** Compact: one column in the usual order. Enlarged: controls on the left, message / radio log / ATIS on the right. */
     private void arrangeRadio() {
-        if (radioPane == null || colL == null || arranged == (big ? 1 : 0)) return;
+        if (radioPane == null || colL == null) return;
+        if (!menuBuilt) {
+            menuBuilt = true;
+            // Radio log card: title + phase chip, log inside
+            logCard = new LinearLayout(ctx);
+            logCard.setOrientation(LinearLayout.VERTICAL);
+            logCard.setPadding(dp(8), dp(6), dp(8), dp(6));
+            logCard.setBackground(Ui.shape(ctx, 0x66012C33, Ui.STROKE, 12));
+            LinearLayout lh = new LinearLayout(ctx);
+            lh.setOrientation(LinearLayout.HORIZONTAL);
+            lh.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lt = new TextView(ctx);
+            lt.setText(Api.t(ctx, "RADIO LOG", "LOG DE RÁDIO"));
+            lt.setTextSize(9); lt.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); lt.setTextColor(Ui.DIM);
+            lh.addView(lt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            logChip = new TextView(ctx);
+            logChip.setTextSize(8); logChip.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); logChip.setTextColor(Ui.CYAN);
+            logChip.setPadding(dp(6), dp(1), dp(6), dp(1));
+            logChip.setBackground(Ui.shape(ctx, 0x33000000, Ui.STROKE, 8));
+            lh.addView(logChip);
+            logCard.addView(lh);
+            if (logScroll.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) logScroll.getParent()).removeView(logScroll);
+            logScroll.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams lsp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lsp.topMargin = dp(2);
+            logCard.addView(logScroll, lsp);
+
+            // Radio menu card: header (title + Mayday), context line, readback card, rows, ATIS
+            menuCard = new LinearLayout(ctx);
+            menuCard.setOrientation(LinearLayout.VERTICAL);
+            menuCard.setPadding(dp(8), dp(6), dp(8), dp(6));
+            menuCard.setBackground(Ui.shape(ctx, 0x66012C33, Ui.STROKE, 12));
+            LinearLayout mh = new LinearLayout(ctx);
+            mh.setOrientation(LinearLayout.HORIZONTAL);
+            mh.setGravity(Gravity.CENTER_VERTICAL);
+            menuTitle = new TextView(ctx);
+            menuTitle.setTextSize(9); menuTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); menuTitle.setTextColor(Ui.DIM);
+            menuTitle.setSingleLine(true);
+            menuTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mh.addView(menuTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            bEmerg.setMinWidth(dp(64));
+            mh.addView(bEmerg, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)));
+            menuCard.addView(mh);
+            View[] inner = { ctxView, msgCard, bAtis, reqGrid, atisBox };
+            for (View v : inner) {
+                if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+                if (v == msgCard || v == atisBox) { LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); q.topMargin = dp(3); menuCard.addView(v, q); }
+                else if (v == bAtis) menuCard.addView(v);
+                else menuCard.addView(v);
+            }
+            ctxView.setPadding(0, dp(3), 0, 0);
+        }
+        if (arranged == (big ? 1 : 0)) return;
         arranged = big ? 1 : 0;
-        View[] all = { logScroll, msgCard, evView, ctxView, emRow, reqGrid, atisBox, freqRow, quickRow, chatRow };
+        View[] all = { logCard, menuCard, evView, freqRow, quickRow, chatRow, flightPane };
         for (View v : all) if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
         radioPane.removeAllViews(); colL.removeAllViews(); colR.removeAllViews();
         logScroll.setMinimumHeight(big ? dp(150) : 0);
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gap.topMargin = dp(4);
         if (!big) {
             radioPane.setOrientation(LinearLayout.VERTICAL);
-            for (View v : all) if (v != null) radioPane.addView(v);
+            radioPane.addView(logCard);
+            radioPane.addView(evView);
+            radioPane.addView(menuCard, gap);
+            radioPane.addView(freqRow); radioPane.addView(quickRow); radioPane.addView(chatRow);
+            panel.addView(flightPane);
         } else {
             radioPane.setOrientation(LinearLayout.HORIZONTAL);
-            View[] left = { evView, ctxView, emRow, reqGrid, freqRow, quickRow, chatRow };
-            View[] right = { msgCard, logScroll, atisBox };
-            for (View v : left) if (v != null) colL.addView(v);
-            for (View v : right) if (v != null) colR.addView(v);
+            colL.addView(evView);
+            colL.addView(flightPane);
+            colR.addView(logCard);
+            colR.addView(menuCard, gap);
+            colR.addView(freqRow); colR.addView(quickRow); colR.addView(chatRow);
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             l.rightMargin = dp(5);
             LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
@@ -792,6 +859,30 @@ final class Overlay {
             radioPane.addView(colL, l);
             radioPane.addView(colR, r);
         }
+    }
+
+    private String phaseLabel() {
+        if (!PilotService.hasPos) return Api.t(ctx, "PREFLIGHT", "PRÉ-VOO");
+        if (Phase.air) return Api.t(ctx, "AIRBORNE", "EM VOO");
+        if (!Phase.onRwy.isEmpty()) return Api.t(ctx, "ON RUNWAY", "NA PISTA");
+        return Api.t(ctx, "GROUND", "SOLO");
+    }
+
+    private void rowText(Button b, String title, String sub) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(title);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, title.length(), 0);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(Ui.TXT), 0, title.length(), 0);
+        if (sub != null && !sub.isEmpty()) {
+            int st = sb.length() + 1;
+            sb.append("\n").append(sub);
+            sb.setSpan(new android.text.style.RelativeSizeSpan(0.78f), st, sb.length(), 0);
+            sb.setSpan(new android.text.style.ForegroundColorSpan(Ui.DIM), st, sb.length(), 0);
+        }
+        b.setText(sb);
+    }
+
+    private String call(String type) {
+        return RadioLog.callFor("pt".equals(Api.uiLang(ctx)), type, "", Api.callsign(ctx).trim().toUpperCase(), Phase.air, PilotService.contact);
     }
 
     /** Panel width: normal 220 dp, or ~90% of the screen when enlarged. */
@@ -974,7 +1065,7 @@ final class Overlay {
             rl.topMargin = dp(3);
             logList.addView(row, rl);
         }
-        logScroll.setVisibility(es.isEmpty() ? View.GONE : View.VISIBLE);
+        logEmpty = es.isEmpty();
         logScroll.post(new Runnable() { @Override public void run() { logScroll.fullScroll(View.FOCUS_DOWN); } });
     }
 
@@ -1030,15 +1121,15 @@ final class Overlay {
         }
         msgCard.setVisibility(it != null ? View.VISIBLE : View.GONE);
         if (it != null) msgHead.setText(instruction(it.text) ? Api.t(ctx, "READBACK REQUIRED", "COLACIONE") : Api.t(ctx, "INFORMATION", "INFORMAÇÃO"));
-        radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
-        flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
+        radioPane.setVisibility(flightTab && !big ? View.GONE : View.VISIBLE);
+        flightPane.setVisibility(flightTab || big ? View.VISIBLE : View.GONE);
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
         arrangeRadio();
         bBig.setText(big ? "\u2921" : "\u2922");
         bHide.setText(hideTabs ? "\u2304" : "\u2303");
-        tabsRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
+        tabsRow.setVisibility(hideTabs || big ? View.GONE : View.VISIBLE);
         segRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
-        boolean showMini = flightTab && miniView;
+        boolean showMini = (flightTab || big) && miniView;
         telemCard.setVisibility(miniView ? View.GONE : View.VISIBLE);
         mini.view().setVisibility(miniView ? View.VISIBLE : View.GONE);
         mini.setControls(!hideTabs);
@@ -1046,18 +1137,31 @@ final class Overlay {
         tLink.setVisibility(miniView ? View.GONE : View.VISIBLE);
         tabStyle(bPlanTab, !miniView); tabStyle(bMiniTab, miniView);
         if (expanded && showMini) mini.start(); else mini.stop();
-        if (!flightTab) { renderLog(); ctxView.setText(contextLine()); }
+        if (!flightTab || big) { renderLog(); ctxView.setText(contextLine()); }
+        if (big && expanded) updateFlight();
+        logCard.setVisibility(logEmpty && !big ? View.GONE : View.VISIBLE);
+        String ph = phaseLabel();
+        logChip.setText(ph);
+        menuTitle.setText(Api.t(ctx, "RADIO MENU \u00B7 ", "MENU DE RÁDIO \u00B7 ") + ph);
+        ctxView.setVisibility(ctxView.getText().length() == 0 ? View.GONE : View.VISIBLE);
         String evl = PilotService.evLine;
         evView.setText(evl.isEmpty() ? "" : "★ " + evl);
-        evView.setVisibility(evl.isEmpty() || flightTab ? View.GONE : View.VISIBLE);
+        evView.setVisibility(evl.isEmpty() || (flightTab && !big) ? View.GONE : View.VISIBLE);
         alertView.setText(alertText);
         alertView.setVisibility(alertText.isEmpty() ? View.GONE : View.VISIBLE);
-        reqGrid.setVisibility(procOpen && !atisOpen ? View.VISIBLE : View.GONE);
+        reqGrid.setVisibility(!atisOpen ? View.VISIBLE : View.GONE);
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
         bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : Ui.STROKE);
         atisBox.setVisibility(atisOpen ? View.VISIBLE : View.GONE);
-        bAtis.setText(atisOpen ? Api.t(ctx, "Back", "Voltar") : (atisShownLetter.isEmpty() ? "ATIS" : "ATIS " + atisShownLetter));
-bRwy.setText(Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ctx, "Ready for departure", "Pronto para decolagem"));
+        String aIcao = atisIcao();
+        rowText(bAtis, atisOpen ? Api.t(ctx, "Back", "Voltar") : (atisShownLetter.isEmpty() ? Api.t(ctx, "Get ATIS", "Obter ATIS") : "ATIS " + atisShownLetter),
+                atisOpen ? "" : Api.t(ctx, "Request information at ", "Informação em ") + (aIcao.isEmpty() ? "-" : aIcao));
+        String arrU = Api.field(ctx, "arr").trim().toUpperCase(), depU = Api.field(ctx, "dep").trim().toUpperCase();
+        rowText(bClr, Api.t(ctx, "Request clearance", "Pedir autorização"), call("clearance"));
+        rowText(bPush, Api.t(ctx, "Request pushback", "Pedir pushback"), call("pushback"));
+        rowText(bTaxi, Api.t(ctx, "Request taxi", "Pedir táxi"), call("taxi"));
+        rowText(bRwy, Phase.air ? Api.t(ctx, "Request landing", "Pedir pouso") : Api.t(ctx, "Ready for departure", "Pronto para decolagem"), call(Phase.air ? "land" : "takeoff"));
+        rowText(bRepeat, Api.t(ctx, "Repeat last instruction", "Repetir última instrução"), RadioLog.lastAtc());
         show(bClr, Phase.clearance); show(bPush, Phase.pushback); show(bTaxi, Phase.taxi);
         show(bRwy, Phase.air ? Phase.land : Phase.takeoff);
         show(bRepeat, !RadioLog.lastAtc().isEmpty());
