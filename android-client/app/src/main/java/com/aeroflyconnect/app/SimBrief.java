@@ -24,6 +24,7 @@ final class SimBrief {
     static final class Plan {
         String error;
         String callsign = "", dep = "", arr = "", depRwy = "", arrRwy = "", model = "", reg = "", cruise = "", route = "", sid = "", star = "";
+        JSONObject load;   // fuel and weights (display only)
         JSONArray points = new JSONArray();   // [[lat, lon, alt_ft, ident, flag], ...]  flag "S" = SID fix, "A" = STAR fix, "" = other
     }
 
@@ -92,6 +93,7 @@ final class SimBrief {
                 p.sid = cleanProc(gen.optString("sid_ident", ""));
                 p.star = cleanProc(gen.optString("star_ident", ""));
             }
+            p.load = loadOf(o);
             if (ac != null) { p.model = ac.optString("icaocode", "").toUpperCase(); p.reg = ac.optString("reg", "").toUpperCase(); }
             if (p.dep.isEmpty() || p.arr.isEmpty()) { p.error = ERR_NOPLAN; return p; }
 
@@ -142,11 +144,55 @@ final class SimBrief {
         return out;
     }
 
+    private static String n(JSONObject o, String k) {
+        if (o == null) return "";
+        String v = o.optString(k, "").trim();
+        return v.equals("0") ? "" : v;
+    }
+
+    /** Fuel and weights from the OFP (field names from the SimBrief API: fuel.*, weights.*, params.units). */
+    static JSONObject loadOf(JSONObject o) {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject fu = o.optJSONObject("fuel"), w = o.optJSONObject("weights"), pa = o.optJSONObject("params");
+            String u = pa == null ? "" : pa.optString("units", "");
+            out.put("units", u.isEmpty() ? "kg" : u.toLowerCase().startsWith("lb") ? "lb" : "kg");
+            put(out, "ramp", n(fu, "plan_ramp")); put(out, "taxi", n(fu, "taxi")); put(out, "trip", n(fu, "enroute_burn"));
+            put(out, "cont", n(fu, "contingency")); put(out, "alt", n(fu, "alternate_burn")); put(out, "reserve", n(fu, "reserve"));
+            put(out, "pax", n(w, "pax_count")); put(out, "bags", n(w, "bag_count")); put(out, "cargo", n(w, "cargo"));
+            put(out, "payload", n(w, "payload")); put(out, "zfw", n(w, "est_zfw")); put(out, "tow", n(w, "est_tow")); put(out, "ldw", n(w, "est_ldw"));
+        } catch (Exception ignored) { }
+        return out.length() > 1 ? out : null;
+    }
+    private static void put(JSONObject o, String k, String v) throws Exception { if (!v.isEmpty()) o.put(k, v); }
+
+    /** Fuel & payload of the last import, or null. */
+    static JSONObject load(Context c) {
+        try { String s = Api.prefs(c).getString("sb_load", ""); return s.isEmpty() ? null : new JSONObject(s); } catch (Exception e) { return null; }
+    }
+
+    static String errText(Context c, String e) {
+        return ERR_USER.equals(e) ? Api.t(c, "SimBrief user not found (or profile is private).", "Usuário do SimBrief não encontrado (ou perfil privado).")
+                : ERR_NOPLAN.equals(e) ? Api.t(c, "No flight plan found on SimBrief. Generate one first.", "Nenhum plano encontrado no SimBrief. Gere um primeiro.")
+                : ERR_BAD.equals(e) ? Api.t(c, "Could not read the SimBrief plan.", "Não foi possível ler o plano do SimBrief.")
+                : Api.t(c, "Could not reach SimBrief. Check your connection.", "Não foi possível acessar o SimBrief. Verifique a conexão.");
+    }
+
+    /** Writes an imported plan into the saved flight fields (used by the overlay). */
+    static void apply(Context c, Plan p) {
+        if (!p.callsign.isEmpty()) Api.setCallsign(c, p.callsign);
+        String[] k = {"dep", "arr", "deprwy", "arrrwy", "model", "livery", "cruise", "route"};
+        String[] v = {p.dep, p.arr, p.depRwy, p.arrRwy, p.model, p.reg, p.cruise, p.route};
+        for (int i = 0; i < k.length; i++) if (v[i] != null && !v[i].isEmpty()) Api.setField(c, k[i], v[i]);
+        Api.setField(c, "sid", p.sid); Api.setField(c, "star", p.star);
+        store(c, p);
+    }
+
     // ---- stored route (uploaded after Start) ----
 
     static void store(Context c, Plan p) {
         Api.prefs(c).edit().putString("sb_route", p.points.toString()).putString("sb_dep", p.dep).putString("sb_arr", p.arr)
-                .putString("sb_text", p.route).apply();
+                .putString("sb_text", p.route).putString("sb_load", p.load == null ? "" : p.load.toString()).apply();
     }
 
     /** JSON body for PUT /api/flightplan/route, or null if there is no stored route or it is for another dep/arr. */

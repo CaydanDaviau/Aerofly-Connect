@@ -95,7 +95,9 @@ final class Overlay {
     private boolean fitBig;
     private LinearLayout keyRow;
     private final TextView[] keys = new TextView[5];
-    private LinearLayout checkPane, checkList, checkPhases;
+    private LinearLayout checkPane, checkList, checkPhases, flightCol, loadCard, planEdit;
+    private TextView loadHint, sbStatus;
+    private final java.util.LinkedHashMap<String, EditText> planFields = new java.util.LinkedHashMap<String, EditText>();
     private TextView checkHead;
     private TextView clockView;
     private final java.util.IdentityHashMap<View, Drawable> orig = new java.util.IdentityHashMap<>();
@@ -336,7 +338,7 @@ final class Overlay {
             keyRow.setOrientation(LinearLayout.HORIZONTAL);
             keyRow.setGravity(Gravity.CENTER_VERTICAL);
             keyRow.setVisibility(View.GONE);
-            String[] kn = { "HOME", Api.t(ctx, "RADIO", "R\u00C1DIO"), Api.t(ctx, "FLIGHT", "VOO"), Api.t(ctx, "MAP", "MAPA"), Api.t(ctx, "LIST", "LISTA") };
+            String[] kn = { "HOME", "ATC", Api.t(ctx, "FLIGHT", "VOO"), Api.t(ctx, "MAP", "MAPA"), Api.t(ctx, "LIST", "LISTA") };
             for (int i = 0; i < 5; i++) {
                 final int target = i;
                 TextView kv = new TextView(ctx);
@@ -375,7 +377,7 @@ final class Overlay {
                 tb.setOnClickListener(tl);
                 tabs.addView(tb, new LinearLayout.LayoutParams(0, dp(26), 1f));
             }
-            tabRadio.setText(Api.t(ctx, "Radio", "Rádio"));
+            tabRadio.setText("ATC");
             tabFlight.setText(Api.t(ctx, "Flight", "Voo"));
             LinearLayout.LayoutParams tbp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1034,7 +1036,7 @@ final class Overlay {
         tabletOn = true;
         panel.setPadding(dp(21), dp(5), dp(21), dp(14));
         panel.setBackground(new Bezel());
-        panel.setCameraDistance(200000f * ctx.getResources().getDisplayMetrics().density);
+        panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
         final int w = panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : panel.getWidth(), hh = panel.getLayoutParams().height > 0 ? panel.getLayoutParams().height : panel.getHeight();
         panel.setPivotX(w > 0 ? w / 2f : dp(200)); panel.setPivotY(hh > 0 ? hh : dp(300));
         final boolean rise = animate && first;
@@ -1064,7 +1066,7 @@ final class Overlay {
         }
     }
 
-    private static final float TILT = 18f;
+    private static final float TILT = 8f;
     private long swayT0;
     private boolean powering;
     private final Runnable swayRun = new Runnable() {
@@ -1261,6 +1263,169 @@ final class Overlay {
         return t;
     }
 
+    private static final String[][] PF = {
+        {"callsign", "CALLSIGN", "INDICATIVO"}, {"model", "MODEL", "MODELO"}, {"dep", "FROM", "ORIGEM"}, {"arr", "TO", "DESTINO"},
+        {"deprwy", "DEP RWY", "PISTA SAÍDA"}, {"arrrwy", "ARR RWY", "PISTA CHEG."}, {"livery", "REGISTRATION", "MATRÍCULA"}, {"cruise", "CRUISE ALT", "ALT CRUZEIRO"},
+        {"sid", "SID", "SID"}, {"star", "STAR", "STAR"}, {"route", "ROUTE", "ROTA"}
+    };
+
+    private String pfGet(String k) { return k.equals("callsign") ? Api.callsign(ctx) : Api.field(ctx, k); }
+
+    /** Fuel & payload card (from the last SimBrief import) and the editable flight plan, both below the telemetry. */
+    private void buildLoadCard() {
+        loadCard = new LinearLayout(ctx);
+        loadCard.setOrientation(LinearLayout.VERTICAL);
+        loadCard.setPadding(dp(8), dp(6), dp(8), dp(6));
+        loadCard.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
+        LinearLayout.LayoutParams lm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lm.topMargin = dp(4);
+        flightCol.addView(loadCard, lm);
+    }
+
+    private void buildPlanEdit() {
+        planEdit = new LinearLayout(ctx);
+        planEdit.setOrientation(LinearLayout.VERTICAL);
+        planEdit.setPadding(dp(8), dp(6), dp(8), dp(6));
+        planEdit.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
+        TextView t = new TextView(ctx);
+        t.setText(Api.t(ctx, "EDIT FLIGHT PLAN", "EDITAR PLANO DE VOO")); t.setTextSize(8); t.setTextColor(Ui.DIM); t.setTypeface(Typeface.DEFAULT_BOLD);
+        planEdit.addView(t);
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView imp = chip(Api.t(ctx, "Import from SimBrief", "Importar do SimBrief"), true, new View.OnClickListener() { @Override public void onClick(View v) { importSb(); } });
+        bar.addView(imp, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)));
+        sbStatus = new TextView(ctx);
+        sbStatus.setTextSize(9); sbStatus.setTextColor(Ui.DIM); sbStatus.setPadding(dp(8), 0, 0, 0);
+        bar.addView(sbStatus, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bp.topMargin = dp(4); bp.bottomMargin = dp(2);
+        planEdit.addView(bar, bp);
+        boolean pt = "pt".equals(Api.uiLang(ctx));
+        LinearLayout row = null;
+        for (int i = 0; i < PF.length; i++) {
+            final String key = PF[i][0];
+            boolean full = key.equals("route");
+            if (full || row == null || i % 2 == 0) {
+                row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                planEdit.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView l = new TextView(ctx);
+            l.setText(PF[i][pt ? 2 : 1]); l.setTextSize(7); l.setTextColor(Ui.DIM); l.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(l);
+            final EditText e = new EditText(ctx);
+            e.setSingleLine(true);
+            e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | (key.equals("route") ? 0 : android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setTextSize(11); e.setTextColor(Ui.TXT); e.setHintTextColor(Ui.DIM);
+            e.setBackground(Ui.shape(ctx, 0xFF22262A, Ui.STROKE, 6));
+            e.setPadding(dp(6), dp(3), dp(6), dp(3));
+            e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            e.setTag("pf:" + key);
+            e.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent ev) {
+                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !typing) beginTyping(e);
+                    return false;
+                }
+            });
+            e.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override public boolean onEditorAction(TextView v, int a, KeyEvent ev) { endTyping(); return true; }
+            });
+            planFields.put(key, e);
+            col.addView(e, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            cp.topMargin = dp(3);
+            if (!full && i % 2 == 1) cp.leftMargin = dp(6);
+            row.addView(col, cp);
+        }
+        LinearLayout.LayoutParams pm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pm.topMargin = dp(4);
+        flightCol.addView(planEdit, pm);
+        syncPlanFields();
+    }
+
+    private void syncPlanFields() {
+        for (java.util.Map.Entry<String, EditText> en : planFields.entrySet()) {
+            String v = pfGet(en.getKey());
+            if (!en.getValue().getText().toString().equals(v) && !en.getValue().hasFocus()) en.getValue().setText(v);
+        }
+    }
+
+    /** Saves the edited fields; while flying, the server gets the new plan with the next upload. */
+    private void commitPlanFields() {
+        boolean changed = false;
+        for (java.util.Map.Entry<String, EditText> en : planFields.entrySet()) {
+            String k = en.getKey(), v = en.getValue().getText().toString().trim();
+            if (!k.equals("route")) v = v.toUpperCase();
+            if (k.equals("cruise")) v = v.replaceAll("[^0-9A-Za-z]", "");
+            if (!v.equals(pfGet(k))) { changed = true; if (k.equals("callsign")) Api.setCallsign(ctx, v); else Api.setField(ctx, k, v); }
+        }
+        if (changed) { PilotService.replan = true; sbStatus.setText(Api.t(ctx, "Plan saved", "Plano salvo")); refresh(); updateFlight(); }
+    }
+
+    private void importSb() {
+        final String user = Api.field(ctx, "sbuser").trim();
+        if (user.isEmpty()) { sbStatus.setText(Api.t(ctx, "Set your SimBrief username in Settings.", "Informe o usuário do SimBrief em Configurações.")); return; }
+        sbStatus.setText(Api.t(ctx, "Importing...", "Importando..."));
+        SimBrief.fetch(user, new SimBrief.Cb() {
+            @Override public void done(final SimBrief.Plan p) {
+                h.post(new Runnable() { @Override public void run() {
+                    if (root == null) return;
+                    if (p.error != null) { sbStatus.setText(SimBrief.errText(ctx, p.error)); return; }
+                    SimBrief.apply(ctx, p);
+                    PilotService.replan = true;
+                    sbStatus.setText(Api.t(ctx, "Imported ", "Importado ") + p.dep + " \u2192 " + p.arr);
+                    syncPlanFields(); refresh(); updateFlight();
+                } });
+            }
+        });
+    }
+
+    private static final String[][] LOAD = {
+        {"ramp", "Block fuel", "Combustível total"}, {"taxi", "Taxi", "Táxi"}, {"trip", "Trip", "Trecho"}, {"cont", "Contingency", "Contingência"},
+        {"alt", "Alternate", "Alternativa"}, {"reserve", "Reserve", "Reserva"}, {"pax", "Passengers", "Passageiros"}, {"bags", "Bags", "Bagagens"},
+        {"cargo", "Cargo", "Carga"}, {"payload", "Payload", "Carga paga"}, {"zfw", "ZFW", "ZFW"}, {"tow", "TOW", "TOW"}, {"ldw", "Landing weight", "Peso no pouso"}
+    };
+    private String loadSig = "";
+
+    private void updateLoadCard() {
+        if (loadCard == null) return;
+        org.json.JSONObject o = SimBrief.load(ctx);
+        String sig = o == null ? "none" : o.toString();
+        sig += Api.uiLang(ctx);
+        if (sig.equals(loadSig)) return;
+        loadSig = sig;
+        loadCard.removeAllViews();
+        boolean pt = "pt".equals(Api.uiLang(ctx));
+        TextView t = new TextView(ctx);
+        String unit = o == null ? "" : o.optString("units", "kg");
+        t.setText(Api.t(ctx, "FUEL & PAYLOAD", "COMBUSTÍVEL E CARGA") + (unit.isEmpty() ? "" : "  \u00B7  " + unit.toUpperCase())); t.setTextSize(8); t.setTextColor(Ui.DIM); t.setTypeface(Typeface.DEFAULT_BOLD);
+        loadCard.addView(t);
+        if (o == null) {
+            TextView hnt = new TextView(ctx);
+            hnt.setText(Api.t(ctx, "Import a SimBrief plan to see fuel and payload.", "Importe um plano do SimBrief para ver combustível e carga."));
+            hnt.setTextSize(9); hnt.setTextColor(Ui.DIM); hnt.setPadding(0, dp(3), 0, 0);
+            loadCard.addView(hnt);
+            return;
+        }
+        LinearLayout row = null; int n = 0;
+        for (String[] r : LOAD) {
+            String v = o.optString(r[0], "");
+            if (v.isEmpty()) continue;
+            if (n % 2 == 0) { row = new LinearLayout(ctx); row.setOrientation(LinearLayout.HORIZONTAL); LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); rp.topMargin = dp(3); loadCard.addView(row, rp); }
+            LinearLayout c = new LinearLayout(ctx);
+            c.setOrientation(LinearLayout.VERTICAL);
+            TextView l = new TextView(ctx); l.setText(r[pt ? 2 : 1].toUpperCase()); l.setTextSize(7); l.setTextColor(Ui.DIM); l.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView val = new TextView(ctx); val.setText(v); val.setTextSize(11); val.setTextColor(Ui.TXT); val.setTypeface(Typeface.DEFAULT_BOLD);
+            c.addView(l); c.addView(val);
+            row.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            n++;
+        }
+        if (n % 2 == 1) row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+    }
+
     private void buildCheck() {
         checkPane = new LinearLayout(ctx);
         checkPane.setOrientation(LinearLayout.VERTICAL);
@@ -1353,7 +1518,7 @@ final class Overlay {
         homePane.setGravity(Gravity.CENTER);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), Api.t(ctx, "Checklist", "Checklist") };
+        String[] names = { "ATC", Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), Api.t(ctx, "Checklist", "Checklist") };
         int[] icons = { 0, 1, 2, 4 }, targets = { 1, 2, 3, 4 };
         for (int i = 0; i < 4; i++) {
             LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(96), 1f);
@@ -1375,6 +1540,9 @@ final class Overlay {
         fitBig = big;
         LinearLayout.LayoutParams fill = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         LinearLayout.LayoutParams wrap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams psp = big ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        psp.topMargin = dp(4);
+        planScroll.setLayoutParams(psp);
         radioPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
         flightPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
         if (homePane != null) homePane.setLayoutParams(new LinearLayout.LayoutParams(fill));
@@ -1416,9 +1584,9 @@ final class Overlay {
         LinearLayout c = new LinearLayout(ctx);
         c.setOrientation(LinearLayout.VERTICAL);
         TextView l = new TextView(ctx);
-        l.setText(label); l.setTextSize(8); l.setTextColor(Ui.DIM); l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setText(label); l.setTextSize(7); l.setTextColor(Ui.DIM); l.setTypeface(Typeface.DEFAULT_BOLD);
         TextView v = new TextView(ctx);
-        v.setTextSize(15); v.setTextColor(Ui.TXT); v.setTypeface(Typeface.DEFAULT_BOLD); v.setSingleLine(true);
+        v.setTextSize(11); v.setTextColor(Ui.TXT); v.setTypeface(Typeface.DEFAULT_BOLD); v.setSingleLine(true);
         c.addView(l); c.addView(v);
         row.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         return v;
@@ -1431,7 +1599,7 @@ final class Overlay {
         LinearLayout card = new LinearLayout(ctx);
         telemCard = card;
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(8), dp(6), dp(8), dp(6));
+        card.setPadding(dp(8), dp(4), dp(8), dp(4));
         card.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
         LinearLayout r1 = new LinearLayout(ctx), r2 = new LinearLayout(ctx);
         r1.setOrientation(LinearLayout.HORIZONTAL); r2.setOrientation(LinearLayout.HORIZONTAL);
@@ -1441,13 +1609,12 @@ final class Overlay {
         tVs = cell(r2, Api.t(ctx, "V/S", "V/S"));
         card.addView(r1);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p2.topMargin = dp(4);
+        p2.topMargin = dp(2);
         card.addView(r2, p2);
         tPos = new TextView(ctx);
-        tPos.setTextSize(10); tPos.setTextColor(Ui.DIM); tPos.setTypeface(Typeface.MONOSPACE); tPos.setSingleLine(true);
-        tPos.setPadding(0, dp(5), 0, 0);
+        tPos.setTextSize(8); tPos.setTextColor(Ui.DIM); tPos.setTypeface(Typeface.MONOSPACE); tPos.setSingleLine(true);
+        tPos.setPadding(0, dp(3), 0, 0);
         card.addView(tPos);
-        flightPane.addView(card);
 
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);
@@ -1458,7 +1625,7 @@ final class Overlay {
         flightPane.addView(mini.view(), mmp);
 
         tPlan = new TextView(ctx);
-        tPlan.setTextSize(11); tPlan.setTextColor(Ui.TXT);
+        tPlan.setTextSize(9); tPlan.setTextColor(Ui.TXT);
         tPlan.setTextIsSelectable(false);
         tPlan.setPadding(dp(8), dp(6), dp(8), dp(6));
         tPlan.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
@@ -1466,13 +1633,22 @@ final class Overlay {
         pp.topMargin = dp(4);
         planScroll = new ScrollView(ctx) {
             @Override protected void onMeasure(int w, int hs) {
+                if (big) { super.onMeasure(w, hs); return; }
                 DisplayMetrics d2 = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(d2);
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.max(dp(80), Math.min(dp(220), d2.heightPixels - dp(300))), MeasureSpec.AT_MOST));
             }
         };
         planScroll.setVerticalScrollBarEnabled(false);
-        planScroll.addView(tPlan);
+        flightCol = new LinearLayout(ctx);
+        flightCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        flightCol.addView(card, cm);
+        LinearLayout.LayoutParams tm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tm.topMargin = dp(4);
+        flightCol.addView(tPlan, tm);
+        buildLoadCard(); buildPlanEdit();
+        planScroll.addView(flightCol, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         flightPane.addView(planScroll, pp);
 
         tLink = new TextView(ctx);
@@ -1516,6 +1692,8 @@ final class Overlay {
         if (!cr.isEmpty()) sb.append("\n").append(Api.t(ctx, "Cruise ", "Cruzeiro ")).append(cr);
         if (!rt.isEmpty()) sb.append("\n").append(rt);
         tPlan.setText(sb.toString());
+        if (!typing) syncPlanFields();
+        updateLoadCard();
         tLink.setText("Sim: " + PilotService.simState + "  \u00B7  " + Api.t(ctx, "Server: ", "Servidor: ") + PilotService.serverState);
     }
 
@@ -1639,7 +1817,7 @@ final class Overlay {
         bHide.setVisibility(big ? View.GONE : View.VISIBLE);
         bBig.setVisibility(View.GONE);
         bMin.setVisibility(big ? View.GONE : View.VISIBLE);
-        String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), "Checklist" };
+        String[] pn = { "ATC", "ATC", Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), "Checklist" };
         pageTitle.setText(big ? pn[Math.max(0, Math.min(4, page))] : "ATC");
         if (homeInfo != null) homeInfo.setText(Api.callsign(ctx).trim().toUpperCase() + "  \u00B7  " + phaseLabel() + (PilotService.contact == null || PilotService.contact.isEmpty() ? "" : "  \u00B7  " + PilotService.contact));
         bBig.setText(big ? "\u2921" : "\u2922");
@@ -1824,6 +2002,7 @@ final class Overlay {
         EditText f = typingField != null ? typingField : chatIn;
         typingField = null;
         if (f == freqIn) commitFreqText();
+        if (f != null && f.getTag() instanceof String && ((String) f.getTag()).startsWith("pf:")) commitPlanFields();
         try {
             InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null && f != null) imm.hideSoftInputFromWindow(f.getWindowToken(), 0);

@@ -26,6 +26,7 @@ public class PilotService extends Service {
     static volatile int okCount, failCount;
     // Last valid sim position, read by the map screen.
     static volatile boolean hasPos;
+    static volatile boolean replan;   // plan edited in the overlay: send it again
     static volatile double lastLat, lastLon, lastHdg, lastGs, lastAlt, lastVs;
     static volatile long lastPosAt;
 
@@ -168,6 +169,7 @@ public class PilotService extends Service {
         try {
             while (!stopFlag) {
                 long t0 = System.currentTimeMillis();
+                if (replan) { replan = false; planSent = false; routeSent = false; }
 
                 String raw = null;
                 JSONObject pos = null;
@@ -223,7 +225,9 @@ public class PilotService extends Service {
                         // Callsign lives in the flight plan; the app sends it once, so do we.
                         if (!planSent) {
                             JSONObject plan = new JSONObject();
-                            if (!callsign.isEmpty()) plan.put("callsign", callsign);
+                            String csNow = Api.callsign(this).trim().toUpperCase();
+                            if (csNow.isEmpty()) csNow = callsign;
+                            if (!csNow.isEmpty()) plan.put("callsign", csNow);
                             putIf(plan, "departure_airport", Api.field(this, "dep").toUpperCase());
                             putIf(plan, "arrival_airport", Api.field(this, "arr").toUpperCase());
                             putIf(plan, "departure_runway", Api.field(this, "deprwy").toUpperCase());
