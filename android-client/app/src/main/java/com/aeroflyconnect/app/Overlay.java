@@ -350,7 +350,7 @@ final class Overlay {
             pwr.setText("PWR"); pwr.setTextSize(8); pwr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); pwr.setGravity(Gravity.CENTER);
             pwr.setTextColor(0xFFD8D4C8);
             pwr.setBackground(Ui.ripple(ctx, 0xFF2A2D31, 0x44FFFFFF, 4));
-            pwr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { autoExpanded = false; setExpanded(false); } });
+            pwr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { powerOff(); } });
             LinearLayout.LayoutParams pp0 = new LinearLayout.LayoutParams(dp(40), dp(20));
             pp0.leftMargin = dp(10);
             keyRow.addView(pwr, pp0);
@@ -1015,43 +1015,90 @@ final class Overlay {
     private void applyTablet(boolean on, boolean animate) {
         if (panel == null) return;
         if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
+        h.removeCallbacks(swayRun);
         if (!on) {
             tabletOn = false;
             retint(panel, false); tinted = false;
             panel.setPadding(dp(6), dp(2), dp(6), dp(6));
             panel.setBackground(Ui.shape(ctx, 0xEB012C33, Ui.STROKE, 12));
             panel.setRotationX(0); panel.setRotationY(0); panel.setTranslationY(0); panel.setAlpha(1f);
-            panel.setElevation(0);
+            panel.setElevation(0); panel.setScaleX(1f); panel.setScaleY(1f);
             return;
         }
         final boolean first = !tabletOn;
         tabletOn = true;
         panel.setPadding(dp(21), dp(5), dp(21), dp(14));
         panel.setBackground(new Bezel());
-        panel.setElevation(dp(10));
         panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
         final int w = panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : panel.getWidth(), hh = panel.getLayoutParams().height > 0 ? panel.getLayoutParams().height : panel.getHeight();
         panel.setPivotX(w > 0 ? w / 2f : dp(200)); panel.setPivotY(hh > 0 ? hh : dp(300));
-        final float tilt = 8f, dy = dp(2);
-        final long t0 = System.currentTimeMillis();
         final boolean rise = animate && first;
-        swayAnim = ValueAnimator.ofFloat(0f, 1f);
-        swayAnim.setDuration(1000);
-        swayAnim.setRepeatCount(ValueAnimator.INFINITE);
-        swayAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        swayT0 = System.currentTimeMillis();
+        h.removeCallbacks(swayRun);
+        if (rise) {
+            // short power-on rise at full frame rate, then only a slow low-rate sway (cheap on the GPU)
+            swayAnim = ValueAnimator.ofFloat(0f, 1f);
+            swayAnim.setDuration(350);
+            swayAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator a) {
+                    if (panel == null) return;
+                    float k = (Float) a.getAnimatedValue();
+                    float e = 1f - (1f - k) * (1f - k);
+                    panel.setRotationX(TILT * e + 62f * (1f - e));
+                    panel.setTranslationY(dp(40) * (1f - e));
+                    panel.setAlpha(0.2f + 0.8f * e);
+                }
+            });
+            swayAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator an) { if (tabletOn && !powering) { swayT0 = System.currentTimeMillis(); h.post(swayRun); } }
+            });
+            swayAnim.start();
+        } else {
+            panel.setAlpha(1f);
+            h.post(swayRun);
+        }
+    }
+
+    private static final float TILT = 18f;
+    private long swayT0;
+    private boolean powering;
+    private final Runnable swayRun = new Runnable() {
+        @Override public void run() {
+            if (!tabletOn || panel == null || powering || !expanded) return;
+            double t = (System.currentTimeMillis() - swayT0) / 1000.0;
+            panel.setRotationX(TILT + (float) (0.6 * Math.sin(t * 0.9)));
+            panel.setRotationY((float) (1.0 * Math.sin(t * 0.6 + 1.3)));
+            panel.setTranslationY((float) (dp(2) * Math.sin(t * 0.8)));
+            h.postDelayed(this, 120);   // ~8 updates per second: the motion is tiny, a full 60 fps animation cost sim frame rate
+        }
+    };
+
+    /** PWR key: the screen collapses to a line and a dot, then the tablet closes. */
+    private void powerOff() {
+        if (!tabletOn || panel == null || powering) { autoExpanded = false; setExpanded(false); return; }
+        powering = true;
+        h.removeCallbacks(swayRun);
+        if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
+        panel.setPivotY(panel.getHeight() / 2f);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(260);
+        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator a) {
                 if (panel == null) return;
-                double t = (System.currentTimeMillis() - t0) / 1000.0;
-                float k = rise ? Math.min(1f, (float) (t / 0.35)) : 1f;
-                float e = 1f - (1f - k) * (1f - k);
-                float sx = (float) (0.6 * Math.sin(t * 0.9)), sy = (float) (1.0 * Math.sin(t * 0.6 + 1.3));
-                panel.setRotationX((tilt + sx) * e + 62f * (1f - e));
-                panel.setRotationY(sy * e);
-                panel.setTranslationY((float) (dy * Math.sin(t * 0.8)) * e + dp(40) * (1f - e));
-                panel.setAlpha(0.2f + 0.8f * e);
+                float k = (Float) a.getAnimatedValue();
+                if (k < 0.6f) { panel.setScaleY(1f - 0.97f * (k / 0.6f)); }
+                else { float q = (k - 0.6f) / 0.4f; panel.setScaleY(0.03f); panel.setScaleX(1f - q); panel.setAlpha(1f - q); }
             }
         });
-        swayAnim.start();
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) {
+                powering = false;
+                if (panel != null) { panel.setScaleX(1f); panel.setScaleY(1f); panel.setAlpha(1f); }
+                autoExpanded = false;
+                setExpanded(false);
+            }
+        });
+        va.start();
     }
 
 

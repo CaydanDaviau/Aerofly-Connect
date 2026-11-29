@@ -158,6 +158,7 @@ final class MiniMap {
         PilotService.miniShown = true;
         trafficPushed = 0; lastOwn = "";
         create();
+        if (web != null) web.onResume();
         if (web != null && ready) web.evaluateJavascript("window.setActive&&window.setActive(true)", null);
         h.removeCallbacks(feed);
         h.post(feed);
@@ -173,6 +174,7 @@ final class MiniMap {
             web.evaluateJavascript("window.saveTrails&&window.saveTrails()", null);
             web.evaluateJavascript("window.setActive&&window.setActive(false)", null);
         }
+        if (web != null) web.onPause();   // hidden map: no rendering at all
     }
 
     void destroy() {
