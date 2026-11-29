@@ -116,8 +116,6 @@ final class Api {
     static void setVoiceOn(Context c, boolean on) { prefs(c).edit().putBoolean("voice_on", on).apply(); }
 
     // taxi guide (projected route over the sim): switch + calibration (fov degrees, eye height in 0.1 m, horizon in % of screen height)
-    static boolean turnOn(Context c) { return prefs(c).getBoolean("turn_on", true); }
-    static void setTurnOn(Context c, boolean on) { prefs(c).edit().putBoolean("turn_on", on).apply(); }
     static boolean guideOn(Context c) { return prefs(c).getBoolean("guide_on", false); }
     static void setGuideOn(Context c, boolean on) { prefs(c).edit().putBoolean("guide_on", on).apply(); }
     static int guideFov(Context c) { return prefs(c).getInt("guide_fov", 70); }
