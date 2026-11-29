@@ -760,12 +760,25 @@ final class Overlay {
         if (expanded) {
             // measure the panel ourselves: a wrap-content window gets cut at the screen edge and then reports the cut size
             w = panelW(dm);
-            lp.width = w;
             panel.getLayoutParams().width = w;
+            panel.getLayoutParams().height = FrameLayout.LayoutParams.WRAP_CONTENT;
+            panel.setScaleX(1f); panel.setScaleY(1f);
             panel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST));
-            hh = Math.min(panel.getMeasuredHeight(), dm.heightPixels);
+                    View.MeasureSpec.makeMeasureSpec(8000, View.MeasureSpec.AT_MOST));
+            int full = panel.getMeasuredHeight();
+            // taller than the screen: shrink the whole panel proportionally instead of cutting it
+            float f = Math.max(0.5f, Math.min(1f, (dm.heightPixels - dp(6)) / (float) Math.max(1, full)));
+            if (f < 1f) {
+                panel.getLayoutParams().height = full;
+                panel.setPivotX(0); panel.setPivotY(0);
+                panel.setScaleX(f); panel.setScaleY(f);
+            }
+            w = Math.round(w * f);
+            hh = Math.min(Math.round(full * f), dm.heightPixels);
+            lp.width = w;
             lp.height = hh;
+        } else {
+            panel.setScaleX(1f); panel.setScaleY(1f);
         }
         if (big && expanded && bigCenter) { lp.x = (dm.widthPixels - w) / 2; lp.y = Math.max(0, (dm.heightPixels - hh) / 2); bigCenter = false; }
         lp.x = Math.max(0, Math.min(lp.x, dm.widthPixels - w));

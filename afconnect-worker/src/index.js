@@ -2180,8 +2180,14 @@ export class Hub {
     }
 
     if (m === "GET" && p === "/api/atis") {
-      const r = await this.atisFor(String(url.searchParams.get("name") || "").trim().toUpperCase());
-      return r ? json(r) : json({ error: "no tower open at that airport" }, 404);
+      const nm = String(url.searchParams.get("name") || "").trim().toUpperCase();
+      const r = await this.atisFor(nm);
+      if (r) return json(r);
+      // no airport open: automatic ATIS from the METAR (letter follows the UTC hour)
+      const w = await this.weather(nm);
+      if (!w) return json({ error: "no tower open at that airport" }, 404);
+      const hr = new Date(); hr.setUTCMinutes(0, 0, 0);
+      return json({ name: nm, letter: String.fromCharCode(65 + new Date().getUTCHours()), runways: "", frequencies: "", remarks: "Automatic ATIS (no controller)", updated: hr.getTime(), weather: w, wx_ok: true, auto: true });
     }
     if ((m === "PUT" || m === "POST") && p === "/api/atc/atis") {
       if (this.noCred(request)) return json({ error: "atc_credential" }, 403);
