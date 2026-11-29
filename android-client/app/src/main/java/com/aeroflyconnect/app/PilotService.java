@@ -29,7 +29,6 @@ public class PilotService extends Service {
     static volatile double lastLat, lastLon, lastHdg, lastGs, lastAlt, lastVs;
     static volatile long lastPosAt;
     private GuideOverlay guide;
-    private boolean camGrant;
 
     static volatile boolean mapShown;
     /** The overlay's mini map is showing: traffic is wanted like for the full map. */
@@ -119,9 +118,7 @@ public class PilotService extends Service {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             int fgType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
             if (Mic.available(this)) fgType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-            camGrant = CamTrack.pendingData != null;
-            if (camGrant) fgType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-            try { startForeground(1, n, fgType); } catch (Exception e) { camGrant = false; CamTrack.pendingData = null; startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); }
+            try { startForeground(1, n, fgType); } catch (Exception e) { startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); }
         } else startForeground(1, n);
         // Warm up the radio voice now so the first ATC message is spoken without init delay.
         if (Api.speakOn(this)) {
@@ -131,8 +128,7 @@ public class PilotService extends Service {
 
         inst = this;
         RadioLog.clear(); Phase.reset(); evAt = 0; evLine = ""; emergency = false; wasAir = false; fqDep = ""; fqArr = ""; contact = "";
-        if (GuideOverlay.allowed(this)) { guide = new GuideOverlay(this); guide.show(); }
-        if (camGrant && guide != null) { try { CamTrack.start(this); } catch (Throwable ignored) { } } else CamTrack.stop();   // added first = drawn under the ATC window
+        if (GuideOverlay.allowed(this)) { guide = new GuideOverlay(this); guide.show(); }   // added first = drawn under the ATC window
         if (Overlay.allowed(this)) { overlay = new Overlay(this); overlay.show(); }
 
         RadioPlayer.start(this, "pilot");   // background radio (only plays if enabled in Settings)
@@ -285,7 +281,6 @@ public class PilotService extends Service {
             trafficJson = null; trafficAt = 0;
             if (overlay != null) { overlay.hide(); overlay = null; }
             if (guide != null) { guide.hide(); guide = null; }
-            CamTrack.stop();
             PipReply.clear();
             simState = "-";
             if (wl != null && wl.isHeld()) wl.release();
@@ -658,7 +653,6 @@ public class PilotService extends Service {
         stopFlag = true;
         if (overlay != null) overlay.hide();
         if (guide != null) { guide.hide(); guide = null; }
-            CamTrack.stop();
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }

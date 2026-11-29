@@ -155,14 +155,11 @@ final class GuideOverlay {
         mLat = 111320.0; mLon = 111320.0 * Math.cos(Math.toRadians(PilotService.lastLat));
         lat = PilotService.lastLat + gs * dt * Math.cos(hdg) / mLat;
         lon = PilotService.lastLon + gs * dt * Math.sin(hdg) / mLon;
-        double ac = Math.cos(hdg), as = Math.sin(hdg);
-        // view tracking (optional): the camera heading and the horizon follow the measured view rotation
-        double cam = CamTrack.running ? CamTrack.yaw : 0;
-        sinH = Math.sin(hdg + cam); cosH = Math.cos(hdg + cam);
+        sinH = Math.sin(hdg); cosH = Math.cos(hdg);
         double fov = Math.toRadians(Api.guideFov(ctx));
         focal = (W / 2.0) / Math.tan(fov / 2.0);
         eye = Api.guideEye(ctx) / 10.0;
-        horY = H * Api.guideHor(ctx) / 100.0 + (CamTrack.running ? CamTrack.shiftY : 0);
+        horY = H * Api.guideHor(ctx) / 100.0;
         cx = W / 2.0;
 
         double[] la = rLat, lo = rLon;
@@ -171,14 +168,8 @@ final class GuideOverlay {
             // calibration line: straight ahead from the aircraft
             int n = 80;
             la = new double[n]; lo = new double[n];
-            for (int i = 0; i < n; i++) { double d = 4.0 * (i + 1); la[i] = lat + d * ac / mLat; lo[i] = lon + d * as / mLon; }
+            for (int i = 0; i < n; i++) { double d = 4.0 * (i + 1); la[i] = lat + d * cosH / mLat; lo[i] = lon + d * sinH / mLon; }
             drawRibbon(c, la, lo, 0, n - 1);
-            if (CamTrack.running) {
-                txt.setTextSize(30f);
-                boolean ok = System.currentTimeMillis() - CamTrack.okAt < 1500;
-                c.drawText("CAM " + Math.round(Math.toDegrees(CamTrack.yaw)) + "\u00B0 / " + Math.round(CamTrack.shiftY) + " px \u00B7 " + (ok ? CamTrack.blocks + " blk" : "LOST")
-                        + " \u00B7 " + Math.round(CamTrack.fps) + " fps", W / 2f, 60f, txt);
-            }
             return;
         }
         // nearest point (full scan the first time, then a window ahead)

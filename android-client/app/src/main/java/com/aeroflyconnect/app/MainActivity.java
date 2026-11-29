@@ -842,10 +842,6 @@ public class MainActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setGuideOn(MainActivity.this, on); }
                 }));
-        ov.addView(sw(Api.t(this, "View tracking (experimental): the guide follows your camera by watching the screen", "Rastreamento da visão (experimental): o guia acompanha a câmera observando a tela"), Api.guideTrackOn(this),
-                new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setGuideTrackOn(MainActivity.this, on); }
-                }));
         TextView gHint = dim(Api.t(this, "Assumes you look straight ahead. Calibrate with the Guide buttons on the Flight tab of the ATC window.",
                 "Assume que você olha para frente. Calibre com os botões Guia na aba Voo da janela do ATC."), 13);
         gHint.setPadding(0, pad / 4, 0, 0);
@@ -1043,7 +1039,7 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private static final int REQ_RADIO = 77, REQ_CAP = 78;
+    private static final int REQ_RADIO = 77;
     private static final long MAX_RADIO_BYTES = 100L * 1024 * 1024;
     private TextView radioFileLabel;
 
@@ -1065,12 +1061,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_CAP) {
-            if (res == RESULT_OK && data != null) { CamTrack.pendingCode = res; CamTrack.pendingData = data; }
-            else Toast.makeText(this, Api.t(this, "Screen capture not allowed: flying without view tracking.", "Captura de tela não permitida: voando sem rastreamento da visão."), Toast.LENGTH_LONG).show();
-            startForegroundService(new Intent(this, PilotService.class));
-            return;
-        }
         if (req != REQ_RADIO || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         final android.content.Context app = getApplicationContext();
@@ -1439,9 +1429,6 @@ public class MainActivity extends Activity {
             Api.setCallsign(this, callsignBox.getText().toString().trim());
             for (int i = 0; i < extra.length; i++)
                 Api.setField(this, EXTRA_KEYS[i], extra[i].getText().toString().trim());
-            if (CamTrack.wanted(this)) {   // experimental view tracking: ask for the screen capture first
-                try { startActivityForResult(CamTrack.consentIntent(this), REQ_CAP); return; } catch (Throwable ignored) { }
-            }
             startForegroundService(new Intent(this, PilotService.class));
         }
     }

@@ -90,7 +90,7 @@ final class Overlay {
     private int logVer = -1;
     private LinearLayout logCard, menuCard, freqBox, pRow, guideRow;
     private TextView guideInfo;
-    private Button bGuideTest, bGuideCam;
+    private Button bGuideTest;
     private TextView menuTitle, logChip;
     private boolean menuBuilt, logEmpty = true;
     private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink;
@@ -154,13 +154,6 @@ final class Overlay {
 
     void show() {
         h.post(new Runnable() { @Override public void run() { build(); } });
-    }
-
-    /** Screen bounds {x, y, w, h} of the ATC window, or null when it is not shown. */
-    static int[] bounds() {
-        Overlay o = inst;
-        if (o == null || o.lp == null) return null;
-        return new int[] { o.lp.x, o.lp.y, Math.max(o.lp.width, 1), Math.max(o.lp.height, 1) };
     }
 
     void hide() {
@@ -1059,12 +1052,6 @@ final class Overlay {
             @Override public void onClick(View v) { GuideOverlay.test = !GuideOverlay.test; GuideOverlay.poke(); refresh(); }
         });
         g2.addView(bGuideTest, new LinearLayout.LayoutParams(0, dp(30), 1.2f));
-        bGuideCam = small(Api.t(ctx, "Recenter", "Recentrar"), Ui.SECONDARY);
-        bGuideCam.setTextSize(10);
-        bGuideCam.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { CamTrack.reset(); GuideOverlay.poke(); refresh(); }
-        });
-        g2.addView(bGuideCam, new LinearLayout.LayoutParams(0, dp(30), 1.1f));
         guideInfo = new TextView(ctx);
         guideInfo.setTextSize(9); guideInfo.setTextColor(Ui.DIM); guideInfo.setGravity(Gravity.CENTER);
         g2.addView(guideInfo, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f));
@@ -1244,10 +1231,7 @@ final class Overlay {
         menuCard.setVisibility(big && hideTabs && it == null ? View.GONE : View.VISIBLE);
         guideRow.setVisibility(GuideOverlay.active && !miniView ? View.VISIBLE : View.GONE);
         if (GuideOverlay.active) {
-            guideInfo.setText("FOV " + Api.guideFov(ctx) + "\u00B0 \u00B7 " + Api.t(ctx, "Eye ", "Olho ") + (Api.guideEye(ctx) / 10.0) + " m \u00B7 Hor " + Api.guideHor(ctx) + "%"
-                    + (CamTrack.running ? "\nCam " + Math.round(Math.toDegrees(CamTrack.yaw)) + "\u00B0 \u00B7 " + Math.round(CamTrack.shiftY) + " px \u00B7 "
-                        + (System.currentTimeMillis() - CamTrack.okAt < 1500 ? CamTrack.blocks + " blk" : Api.t(ctx, "lost", "perdido")) : ""));
-            bGuideCam.setVisibility(CamTrack.running ? View.VISIBLE : View.GONE);
+            guideInfo.setText("FOV " + Api.guideFov(ctx) + "\u00B0 \u00B7 " + Api.t(ctx, "Eye ", "Olho ") + (Api.guideEye(ctx) / 10.0) + " m \u00B7 Hor " + Api.guideHor(ctx) + "%");
             bGuideTest.setText(GuideOverlay.test ? Api.t(ctx, "Test: on", "Teste: lig.") : Api.t(ctx, "Test line", "Linha de teste"));
         }
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
