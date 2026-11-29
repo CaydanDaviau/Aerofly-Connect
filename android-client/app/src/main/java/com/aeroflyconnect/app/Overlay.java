@@ -25,6 +25,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.view.ViewGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -84,7 +85,12 @@ final class Overlay {
     private LinearLayout emRow, freqRow, chatRow, colL, colR;
     private int arranged = -1;
     private LinearLayout tabsRow, segRow;
-    private TextView bHide;
+    private TextView bHide, bHome, pageTitle, homeInfo;
+    private LinearLayout homePane;
+    private ScrollView scrollL, scrollR;
+    private static int page = 0;   // tablet page: 0 home, 1 radio, 2 flight plan, 3 map
+    private int miniFixedH;
+    private boolean fitBig;
     private LinearLayout telemCard;
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
@@ -245,6 +251,7 @@ final class Overlay {
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
             TextView title = new TextView(ctx);
+            pageTitle = title;
             title.setText("ATC");
             title.setPadding(dp(2), 0, dp(6), 0);
             title.setTextSize(11);
@@ -293,6 +300,17 @@ final class Overlay {
             hbp2.rightMargin = dp(4);
             head.addView(bHide, hbp2);
             head.addView(min, new LinearLayout.LayoutParams(dp(28), dp(22)));
+            bHome = new TextView(ctx);
+            bHome.setText("\u2302");
+            bHome.setTextSize(15);
+            bHome.setTextColor(Ui.TXT);
+            bHome.setGravity(Gravity.CENTER);
+            bHome.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 10));
+            bHome.setVisibility(View.GONE);
+            bHome.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { page = 0; refresh(); } });
+            LinearLayout.LayoutParams hhp = new LinearLayout.LayoutParams(dp(28), dp(22));
+            hhp.rightMargin = dp(4);
+            head.addView(bHome, 0, hhp);
             panel.addView(head);
 
             LinearLayout tabs = new LinearLayout(ctx);
@@ -735,10 +753,8 @@ final class Overlay {
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                    if (moved && big) {
-                        // enlarged window: the saved compact position stays as it was
-                    } else if (moved) {
-                        Api.prefs(ctx).edit().putInt("ov_x", lp.x).putInt("ov_y", lp.y).apply();
+                    if (moved) {
+                        savePos();
                     } else if (v == bubble) {
                         autoExpanded = false;
                         setExpanded(true);
@@ -765,7 +781,13 @@ final class Overlay {
         DisplayMetrics dm = new DisplayMetrics();
         wm.getDefaultDisplay().getRealMetrics(dm);   // current rotation
         int w = dp(34), hh = dp(34);
-        if (expanded) {
+        if (expanded && big) {
+            w = tabletW(dm); hh = tabletH(dm);
+            panel.getLayoutParams().width = w;
+            panel.getLayoutParams().height = hh;
+            panel.setScaleX(1f); panel.setScaleY(1f);
+            lp.width = w; lp.height = hh;
+        } else if (expanded) {
             // measure the panel ourselves: a wrap-content window gets cut at the screen edge and then reports the cut size
             w = panelW(dm);
             panel.getLayoutParams().width = w;
@@ -865,13 +887,14 @@ final class Overlay {
         }
         if (arranged == (big ? 1 : 0)) return;
         arranged = big ? 1 : 0;
-        View[] all = { logCard, menuCard, evView, freqBox, chatRow, flightPane };
+        View[] all = { logCard, menuCard, evView, freqBox, chatRow, flightPane, homePane, colL, colR };
         for (View v : all) if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
         radioPane.removeAllViews(); colL.removeAllViews(); colR.removeAllViews();
         logScroll.setMinimumHeight(big ? dp(150) : 0);
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         gap.topMargin = dp(4);
         if (!big) {
+            if (homePane != null) homePane.setVisibility(View.GONE);
             radioPane.setOrientation(LinearLayout.VERTICAL);
             radioPane.addView(logCard);
             radioPane.addView(evView);
@@ -880,8 +903,10 @@ final class Overlay {
             panel.addView(flightPane);
         } else {
             radioPane.setOrientation(LinearLayout.HORIZONTAL);
+            panel.addView(flightPane);
+            if (homePane == null) buildHome();
+            if (homePane.getParent() == null) panel.addView(homePane);
             colL.addView(evView);
-            colL.addView(flightPane);
             colL.addView(menuCard, gap);
             colR.addView(logCard);
             colR.addView(freqBox, gap);
@@ -890,8 +915,12 @@ final class Overlay {
             l.rightMargin = dp(5);
             LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
             r.leftMargin = dp(5);
-            radioPane.addView(colL, l);
-            radioPane.addView(colR, r);
+            if (scrollL == null) { scrollL = new ScrollView(ctx); scrollR = new ScrollView(ctx); scrollL.setVerticalScrollBarEnabled(false); scrollR.setVerticalScrollBarEnabled(false); }
+            for (ScrollView sv : new ScrollView[] { scrollL, scrollR }) sv.removeAllViews();
+            scrollL.addView(colL, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            scrollR.addView(colR, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            radioPane.addView(scrollL, l);
+            radioPane.addView(scrollR, r);
         }
     }
 
@@ -920,8 +949,10 @@ final class Overlay {
     }
 
     /** Panel width: normal 220 dp, or ~90% of the screen when enlarged. */
+    private DisplayMetrics dm0b() { DisplayMetrics d = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(d); return d; }
+
     private int panelW(DisplayMetrics dm) {
-        return big ? Math.max(dp(PW), Math.min(dp(580), Math.round(dm.widthPixels * 0.72f))) : dp(PW);
+        return big ? tabletW(dm) : dp(PW);
     }
 
 
@@ -950,7 +981,7 @@ final class Overlay {
         panel.setBackground(g);
         panel.setElevation(dp(10));
         panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
-        final int w = panel.getWidth(), hh = panel.getHeight();
+        final int w = panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : panel.getWidth(), hh = panel.getLayoutParams().height > 0 ? panel.getLayoutParams().height : panel.getHeight();
         panel.setPivotX(w > 0 ? w / 2f : dp(200)); panel.setPivotY(hh > 0 ? hh : dp(300));
         final float tilt = 8f, dy = dp(2);
         final long t0 = System.currentTimeMillis();
@@ -974,11 +1005,110 @@ final class Overlay {
         swayAnim.start();
     }
 
+
+    /** Bubble, compact panel and tablet each keep their own position. */
+    private String posKey() { return !expanded ? "ov" : big ? "tb" : "pc"; }
+    private void savePos() { String k = posKey(); Api.prefs(ctx).edit().putInt(k + "_x", lp.x).putInt(k + "_y", lp.y).apply(); }
+    private void loadPos() {
+        String k = posKey();
+        android.content.SharedPreferences p = Api.prefs(ctx);
+        if (k.equals("ov")) { lp.x = p.getInt("ov_x", dp(12)); lp.y = p.getInt("ov_y", dp(120)); }
+        else if (k.equals("pc")) { lp.x = p.getInt("pc_x", p.getInt("ov_x", dp(12))); lp.y = p.getInt("pc_y", p.getInt("ov_y", dp(120))); }
+        else if (p.contains("tb_x")) { lp.x = p.getInt("tb_x", 0); lp.y = p.getInt("tb_y", 0); }
+        else bigCenter = true;
+    }
+    private int tabletH(DisplayMetrics dm) { return Math.min(dp(360), dm.heightPixels - dp(16)); }
+    private int tabletW(DisplayMetrics dm) { return Math.min(Math.min(dp(620), dm.widthPixels - dp(16)), Math.round(tabletH(dm) * 1.75f)); }
+
+    /** Tablet pages. */
+    private void openPage(int n) {
+        if (n == 4) { page = 1; if (!atisOpen) toggleAtis(); }
+        else { page = n; if (n == 2) miniView = false; if (n == 3) miniView = true; }
+        refresh(); updateFlight();
+    }
+
+    private final class Ic extends View {
+        private final int kind; private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG); private final RectF rf = new RectF();
+        Ic(int k) { super(ctx); kind = k; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), cx = w / 2f, cy = getHeight() / 2f;
+            pt.setColor(Ui.CYAN); pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(w * 0.06f); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
+            if (kind == 0) {
+                pt.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, w * 0.07f, pt); pt.setStyle(Paint.Style.STROKE);
+                for (int i = 1; i <= 3; i++) { float r = w * (0.10f + 0.11f * i); rf.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rf, -45, 90, false, pt); c.drawArc(rf, 135, 90, false, pt); }
+            } else if (kind == 1) {
+                rf.set(w * 0.22f, w * 0.12f, w * 0.78f, w * 0.88f); c.drawRoundRect(rf, w * 0.06f, w * 0.06f, pt);
+                for (int i = 0; i < 4; i++) { float y = w * (0.30f + 0.15f * i); c.drawLine(w * 0.32f, y, w * (i == 3 ? 0.5f : 0.68f), y, pt); }
+            } else if (kind == 2) {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(w * 0.12f, w * 0.25f); p.lineTo(w * 0.38f, w * 0.15f); p.lineTo(w * 0.62f, w * 0.25f); p.lineTo(w * 0.88f, w * 0.15f);
+                p.lineTo(w * 0.88f, w * 0.75f); p.lineTo(w * 0.62f, w * 0.85f); p.lineTo(w * 0.38f, w * 0.75f); p.lineTo(w * 0.12f, w * 0.85f); p.close();
+                c.drawPath(p, pt); c.drawLine(w * 0.38f, w * 0.15f, w * 0.38f, w * 0.75f, pt); c.drawLine(w * 0.62f, w * 0.25f, w * 0.62f, w * 0.85f, pt);
+            } else {
+                c.drawCircle(cx, cy, w * 0.38f, pt); pt.setStyle(Paint.Style.FILL); c.drawCircle(cx, w * 0.32f, w * 0.045f, pt);
+                pt.setStyle(Paint.Style.STROKE); c.drawLine(cx, w * 0.45f, cx, w * 0.70f, pt);
+            }
+        }
+    }
+
+    private View tile(int icon, String label, final int target) {
+        LinearLayout t = new LinearLayout(ctx);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
+        t.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 14));
+        t.addView(new Ic(icon), new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView tv = new TextView(ctx);
+        tv.setText(label); tv.setTextSize(11); tv.setTypeface(Typeface.DEFAULT_BOLD); tv.setTextColor(Ui.TXT); tv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lpt = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpt.topMargin = dp(5);
+        t.addView(tv, lpt);
+        t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openPage(target); } });
+        return t;
+    }
+
+    private void buildHome() {
+        homePane = new LinearLayout(ctx);
+        homePane.setOrientation(LinearLayout.VERTICAL);
+        homePane.setGravity(Gravity.CENTER);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa"), "ATIS" };
+        int[] icons = { 0, 1, 2, 3 }, targets = { 1, 2, 3, 4 };
+        for (int i = 0; i < 4; i++) {
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(96), 1f);
+            q.leftMargin = dp(5); q.rightMargin = dp(5);
+            row.addView(tile(icons[i], names[i], targets[i]), q);
+        }
+        homePane.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        homeInfo = new TextView(ctx);
+        homeInfo.setTextSize(10); homeInfo.setTextColor(Ui.DIM); homeInfo.setGravity(Gravity.CENTER); homeInfo.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams hi = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hi.topMargin = dp(14);
+        homePane.addView(homeInfo, hi);
+        homePane.setVisibility(View.GONE);
+    }
+
+    /** Pages fill the fixed tablet; in the compact panel they wrap their content. */
+    private void fitPages() {
+        if (fitBig == big && miniFixedH != 0) return;
+        fitBig = big;
+        LinearLayout.LayoutParams fill = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        LinearLayout.LayoutParams wrap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        radioPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
+        flightPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
+        if (homePane != null) homePane.setLayoutParams(new LinearLayout.LayoutParams(fill));
+        LinearLayout.LayoutParams mm = (LinearLayout.LayoutParams) mini.view().getLayoutParams();
+        if (miniFixedH == 0) miniFixedH = mm.height;
+        mm.height = big ? 0 : miniFixedH;
+        mm.weight = big ? 1f : 0f;
+        mini.view().setLayoutParams(mm);
+    }
+
     /** Switch between the compact panel and the large one (radio log, later checklists). */
     private void toggleBig() {
         big = !big;
-        if (big) bigCenter = true;
-        else { lp.x = Api.prefs(ctx).getInt("ov_x", dp(12)); lp.y = Api.prefs(ctx).getInt("ov_y", dp(120)); }
+        loadPos();
         endTyping();
         refresh();
         clamp();
@@ -1168,9 +1298,10 @@ final class Overlay {
         if (e) h.postDelayed(tick, 1000);
         bubble.setVisibility(e ? View.GONE : View.VISIBLE);
         panel.setVisibility(e ? View.VISIBLE : View.GONE);
-        if (e) { DisplayMetrics dm0 = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm0); lp.width = panelW(dm0); panel.getLayoutParams().width = lp.width; if (big) bigCenter = true; }
-        else { lp.width = dp(34); if (big) { lp.x = Api.prefs(ctx).getInt("ov_x", dp(12)); lp.y = Api.prefs(ctx).getInt("ov_y", dp(120)); } }
-        lp.height = e ? WindowManager.LayoutParams.WRAP_CONTENT : dp(34);
+        loadPos();
+        if (e) { DisplayMetrics dm0 = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm0); lp.width = panelW(dm0); panel.getLayoutParams().width = lp.width; if (big) panel.getLayoutParams().height = tabletH(dm0); }
+        else { lp.width = dp(34); }
+        lp.height = e ? (big ? tabletH(dm0b()) : WindowManager.LayoutParams.WRAP_CONTENT) : dp(34);
         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
         root.post(new Runnable() { @Override public void run() { clamp(); } });
         applyTablet(big && e, true);
@@ -1207,15 +1338,27 @@ final class Overlay {
         }
         msgCard.setVisibility(it != null ? View.VISIBLE : View.GONE);
         if (it != null) msgHead.setText(instruction(it.text) ? Api.t(ctx, "READBACK REQUIRED", "COLACIONE") : Api.t(ctx, "INFORMATION", "INFORMAÇÃO"));
-        radioPane.setVisibility(flightTab && !big ? View.GONE : View.VISIBLE);
-        flightPane.setVisibility(flightTab || big ? View.VISIBLE : View.GONE);
+        if (big) {
+            radioPane.setVisibility(page == 1 ? View.VISIBLE : View.GONE);
+            flightPane.setVisibility(page == 2 || page == 3 ? View.VISIBLE : View.GONE);
+            if (homePane != null) homePane.setVisibility(page == 0 ? View.VISIBLE : View.GONE);
+        } else {
+            radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
+            flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
+        }
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
         arrangeRadio();
+        fitPages();
+        bHome.setVisibility(big && page != 0 ? View.VISIBLE : View.GONE);
+        bHide.setVisibility(big ? View.GONE : View.VISIBLE);
+        String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
+        pageTitle.setText(big ? pn[Math.max(0, Math.min(3, page))] : "ATC");
+        if (homeInfo != null) homeInfo.setText(Api.callsign(ctx).trim().toUpperCase() + "  \u00B7  " + phaseLabel() + (PilotService.contact == null || PilotService.contact.isEmpty() ? "" : "  \u00B7  " + PilotService.contact));
         bBig.setText(big ? "\u2921" : "\u2922");
         bHide.setText(hideTabs ? "\u2304" : "\u2303");
         tabsRow.setVisibility(hideTabs || big ? View.GONE : View.VISIBLE);
-        segRow.setVisibility(hideTabs ? View.GONE : View.VISIBLE);
-        boolean showMini = (flightTab || big) && miniView;
+        segRow.setVisibility(hideTabs || big ? View.GONE : View.VISIBLE);
+        boolean showMini = big ? page == 3 : (flightTab && miniView);
         telemCard.setVisibility(miniView ? View.GONE : View.VISIBLE);
         mini.view().setVisibility(miniView ? View.VISIBLE : View.GONE);
         mini.setControls(!hideTabs);
@@ -1238,7 +1381,7 @@ final class Overlay {
         reqGrid.setVisibility((procOpen || big) && !atisOpen ? View.VISIBLE : View.GONE);
         bProc.setVisibility(big ? View.GONE : View.VISIBLE);
         freqBox.setVisibility(View.VISIBLE);
-        menuCard.setVisibility(big && hideTabs && it == null ? View.GONE : View.VISIBLE);
+        menuCard.setVisibility(View.VISIBLE);
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
         bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : 0x99FFFFFF);
         atisBox.setVisibility(atisOpen ? View.VISIBLE : View.GONE);
