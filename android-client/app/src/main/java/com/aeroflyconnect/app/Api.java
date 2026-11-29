@@ -116,6 +116,8 @@ final class Api {
     static void setVoiceOn(Context c, boolean on) { prefs(c).edit().putBoolean("voice_on", on).apply(); }
 
     static boolean overlayOn(Context c) { return prefs(c).getBoolean("overlay_on", true); }
+    static boolean overlayFull(Context c) { return prefs(c).getBoolean("ov_full", true); }
+    static void setOverlayFull(Context c, boolean on) { prefs(c).edit().putBoolean("ov_full", on).apply(); }
     static void setOverlayOn(Context c, boolean on) { prefs(c).edit().putBoolean("overlay_on", on).apply(); }
 
     /** Speech speed: 0 slow, 1 normal, 2 fast. */

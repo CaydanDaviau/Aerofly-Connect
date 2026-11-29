@@ -87,7 +87,7 @@ final class Overlay {
     private LinearLayout emRow, freqRow, chatRow, colL, colR;
     private int arranged = -1;
     private LinearLayout tabsRow, segRow;
-    private TextView bHide, bHome, pageTitle, homeInfo;
+    private TextView bMin, bHide, bHome, pageTitle, homeInfo;
     private LinearLayout homePane;
     private ScrollView scrollL, scrollR;
     private static int page = 0;   // tablet page: 0 home, 1 radio, 2 flight plan, 3 map
@@ -167,6 +167,7 @@ final class Overlay {
     private int dp(float v) { return Ui.dp(ctx, v); }
 
     void show() {
+        big = Api.overlayFull(ctx);
         h.post(new Runnable() { @Override public void run() { build(); } });
     }
 
@@ -278,6 +279,7 @@ final class Overlay {
             statusView.setOnTouchListener(dragger);
             head.addView(statusView, new LinearLayout.LayoutParams(0, dp(24), 1f));
             TextView min = new TextView(ctx);
+            bMin = min;
             min.setText("–");
             min.setTextSize(16);
             min.setTextColor(Ui.TXT);
@@ -855,8 +857,16 @@ final class Overlay {
         if (big && expanded && bigCenter) { lp.x = (dm.widthPixels - w) / 2; lp.y = Math.max(0, (dm.heightPixels - hh) / 2); bigCenter = false; }
         lp.x = Math.max(0, Math.min(lp.x, dm.widthPixels - w));
         lp.y = Math.max(0, Math.min(lp.y, dm.heightPixels - hh));
+        if (reattachNext) {
+            reattachNext = false;
+            try { wm.removeViewImmediate(root); wm.addView(root, lp); }   // a new window: no slide animation between bubble and panel
+            catch (Throwable t) { try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { } }
+            return;
+        }
         try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
     }
+
+    private boolean reattachNext;
 
     /** Max height of the message area: leaves room for header, buttons and status on this screen. */
     private boolean bigCenter;
@@ -1429,7 +1439,8 @@ final class Overlay {
         if (e) { DisplayMetrics dm0 = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm0); lp.width = panelW(dm0); panel.getLayoutParams().width = lp.width; if (big) panel.getLayoutParams().height = tabletH(dm0); }
         else { lp.width = dp(34); }
         lp.height = e ? (big ? tabletH(dm0b()) : WindowManager.LayoutParams.WRAP_CONTENT) : dp(34);
-        try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
+        reattachNext = true;
+        clamp();
         root.post(new Runnable() { @Override public void run() { clamp(); } });
         applyTablet(big && e, true);
         h.postDelayed(new Runnable() { @Override public void run() { clamp(); if (tabletOn && panel != null) { panel.setPivotX(panel.getWidth() / 2f); panel.setPivotY(panel.getHeight()); } } }, 150);   // after the panel has been measured
@@ -1481,6 +1492,8 @@ final class Overlay {
         clockView.setVisibility(big ? View.VISIBLE : View.GONE);
         if (big) { styleKeys(); updateClock(); if (expanded) retint(panel, true); }
         bHide.setVisibility(big ? View.GONE : View.VISIBLE);
+        bBig.setVisibility(View.GONE);
+        bMin.setVisibility(big ? View.GONE : View.VISIBLE);
         String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
         pageTitle.setText(big ? pn[Math.max(0, Math.min(3, page))] : "ATC");
         if (homeInfo != null) homeInfo.setText(Api.callsign(ctx).trim().toUpperCase() + "  \u00B7  " + phaseLabel() + (PilotService.contact == null || PilotService.contact.isEmpty() ? "" : "  \u00B7  " + PilotService.contact));

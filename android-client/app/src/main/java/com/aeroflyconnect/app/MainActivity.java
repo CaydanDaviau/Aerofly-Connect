@@ -838,6 +838,21 @@ public class MainActivity extends Activity {
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(CompoundButton b, boolean on) { Api.setOverlayOn(MainActivity.this, on); }
                 }));
+        LinearLayout styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        boolean full = Api.overlayFull(this);
+        Button bFull = Ui.button(this, Api.t(this, "Full (tablet)", "Completo (tablet)"), full ? Ui.PRIMARY : Ui.SECONDARY);
+        Button bComp = Ui.button(this, Api.t(this, "Compact (classic)", "Compacto (cl\u00E1ssico)"), full ? Ui.SECONDARY : Ui.PRIMARY);
+        bFull.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Api.setOverlayFull(MainActivity.this, true); showSettings(); } });
+        bComp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Api.setOverlayFull(MainActivity.this, false); showSettings(); } });
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sl.rightMargin = pad / 4;
+        styleRow.addView(bFull, sl);
+        styleRow.addView(bComp, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        srp.topMargin = pad / 4;
+        ov.addView(styleRow, srp);
+        ov.addView(dim(Api.t(this, "Full opens the tablet, Compact the classic window. Takes effect at the next Start.", "Completo abre o tablet, Compacto a janela cl\u00E1ssica. Vale a partir do pr\u00F3ximo Iniciar."), 13));
         boolean granted = Settings.canDrawOverlays(this);
         TextView ovState = dim(granted
                 ? Api.t(this, "Permission granted. Takes effect at the next Start.", "Permissão concedida. Vale a partir do próximo Iniciar.")
