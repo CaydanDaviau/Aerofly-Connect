@@ -94,7 +94,9 @@ final class Overlay {
     private int miniFixedH;
     private boolean fitBig;
     private LinearLayout keyRow;
-    private final TextView[] keys = new TextView[4];
+    private final TextView[] keys = new TextView[5];
+    private LinearLayout checkPane, checkList, checkPhases;
+    private TextView checkHead;
     private TextView clockView;
     private final java.util.IdentityHashMap<View, Drawable> orig = new java.util.IdentityHashMap<>();
     private final java.util.IdentityHashMap<View, Drawable> cur = new java.util.IdentityHashMap<>();
@@ -334,8 +336,8 @@ final class Overlay {
             keyRow.setOrientation(LinearLayout.HORIZONTAL);
             keyRow.setGravity(Gravity.CENTER_VERTICAL);
             keyRow.setVisibility(View.GONE);
-            String[] kn = { "HOME", Api.t(ctx, "RADIO", "R\u00C1DIO"), Api.t(ctx, "PLAN", "PLANO"), Api.t(ctx, "MAP", "MAPA") };
-            for (int i = 0; i < 4; i++) {
+            String[] kn = { "HOME", Api.t(ctx, "RADIO", "R\u00C1DIO"), Api.t(ctx, "FLIGHT", "VOO"), Api.t(ctx, "MAP", "MAPA"), Api.t(ctx, "LIST", "LISTA") };
+            for (int i = 0; i < 5; i++) {
                 final int target = i;
                 TextView kv = new TextView(ctx);
                 kv.setText(kn[i]); kv.setTextSize(8); kv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -939,7 +941,7 @@ final class Overlay {
         }
         if (arranged == (big ? 1 : 0)) return;
         arranged = big ? 1 : 0;
-        View[] all = { logCard, menuCard, evView, freqBox, chatRow, flightPane, homePane, colL, colR };
+        View[] all = { logCard, menuCard, evView, freqBox, chatRow, flightPane, homePane, checkPane, colL, colR };
         for (View v : all) if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
         radioPane.removeAllViews(); colL.removeAllViews(); colR.removeAllViews();
         logScroll.setMinimumHeight(big ? dp(150) : 0);
@@ -947,6 +949,7 @@ final class Overlay {
         gap.topMargin = dp(4);
         if (!big) {
             if (homePane != null) homePane.setVisibility(View.GONE);
+            if (checkPane != null) checkPane.setVisibility(View.GONE);
             radioPane.setOrientation(LinearLayout.VERTICAL);
             radioPane.addView(logCard);
             radioPane.addView(evView);
@@ -958,6 +961,8 @@ final class Overlay {
             panel.addView(flightPane);
             if (homePane == null) buildHome();
             if (homePane.getParent() == null) panel.addView(homePane);
+            if (checkPane == null) buildCheck();
+            if (checkPane.getParent() == null) panel.addView(checkPane);
             colL.addView(evView);
             colL.addView(menuCard, gap);
             colR.addView(logCard);
@@ -1029,7 +1034,7 @@ final class Overlay {
         tabletOn = true;
         panel.setPadding(dp(21), dp(5), dp(21), dp(14));
         panel.setBackground(new Bezel());
-        panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
+        panel.setCameraDistance(200000f * ctx.getResources().getDisplayMetrics().density);
         final int w = panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : panel.getWidth(), hh = panel.getLayoutParams().height > 0 ? panel.getLayoutParams().height : panel.getHeight();
         panel.setPivotX(w > 0 ? w / 2f : dp(200)); panel.setPivotY(hh > 0 ? hh : dp(300));
         final boolean rise = animate && first;
@@ -1073,27 +1078,30 @@ final class Overlay {
         }
     };
 
-    /** PWR key: the screen collapses to a line and a dot, then the tablet closes. */
+    /** PWR key: the reverse of the power-on rise - the tablet drops down, tilts flat and fades, then the window closes. */
     private void powerOff() {
         if (!tabletOn || panel == null || powering) { autoExpanded = false; setExpanded(false); return; }
         powering = true;
         h.removeCallbacks(swayRun);
         if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
-        panel.setPivotY(panel.getHeight() / 2f);
+        panel.setPivotY(panel.getHeight());
+        final float r0 = panel.getRotationX(), t0 = panel.getTranslationY();
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(260);
+        va.setDuration(350);
         va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator a) {
                 if (panel == null) return;
                 float k = (Float) a.getAnimatedValue();
-                if (k < 0.6f) { panel.setScaleY(1f - 0.97f * (k / 0.6f)); }
-                else { float q = (k - 0.6f) / 0.4f; panel.setScaleY(0.03f); panel.setScaleX(1f - q); panel.setAlpha(1f - q); }
+                float e = k * k;   // ease-in: starts slow, then falls
+                panel.setRotationX(r0 + (62f - r0) * e);
+                panel.setTranslationY(t0 + (dp(90) - t0) * e);
+                panel.setAlpha(1f - 0.8f * e);
             }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator an) {
                 powering = false;
-                if (panel != null) { panel.setScaleX(1f); panel.setScaleY(1f); panel.setAlpha(1f); }
+                if (panel != null) { panel.setRotationX(TILT); panel.setTranslationY(0); panel.setAlpha(1f); }
                 autoExpanded = false;
                 setExpanded(false);
             }
@@ -1195,8 +1203,8 @@ final class Overlay {
     }
 
     private void styleKeys() {
-        for (int i = 0; i < 4; i++) {
-            boolean act = (i == 0 && page == 0) || (i == 1 && page == 1) || (i == 2 && page == 2) || (i == 3 && page == 3);
+        for (int i = 0; i < 5; i++) {
+            boolean act = page == i;
             keys[i].setTextColor(act ? 0xFF1E2227 : 0xFFD8D4C8);
             keys[i].setBackground(Ui.ripple(ctx, act ? 0xFFE8EAED : 0xFF2A2D31, 0x44FFFFFF, 4));
         }
@@ -1204,8 +1212,8 @@ final class Overlay {
 
     /** Tablet pages. */
     private void openPage(int n) {
-        if (n == 4) { page = 1; if (!atisOpen) toggleAtis(); }
-        else { page = n; if (n == 2) miniView = false; if (n == 3) miniView = true; }
+        { page = n; if (n == 2) miniView = false; if (n == 3) miniView = true; }
+        if (n == 4) Checklist.sel = -1;
         refresh(); updateFlight();
     }
 
@@ -1226,6 +1234,9 @@ final class Overlay {
                 p.moveTo(w * 0.12f, w * 0.25f); p.lineTo(w * 0.38f, w * 0.15f); p.lineTo(w * 0.62f, w * 0.25f); p.lineTo(w * 0.88f, w * 0.15f);
                 p.lineTo(w * 0.88f, w * 0.75f); p.lineTo(w * 0.62f, w * 0.85f); p.lineTo(w * 0.38f, w * 0.75f); p.lineTo(w * 0.12f, w * 0.85f); p.close();
                 c.drawPath(p, pt); c.drawLine(w * 0.38f, w * 0.15f, w * 0.38f, w * 0.75f, pt); c.drawLine(w * 0.62f, w * 0.25f, w * 0.62f, w * 0.85f, pt);
+            } else if (kind == 4) {
+                rf.set(w * 0.22f, w * 0.14f, w * 0.78f, w * 0.88f); c.drawRoundRect(rf, w * 0.06f, w * 0.06f, pt);
+                for (int q = 0; q < 3; q++) { float y = w * (0.34f + 0.19f * q); c.drawLine(w * 0.31f, y, w * 0.37f, y + w * 0.04f, pt); c.drawLine(w * 0.37f, y + w * 0.04f, w * 0.45f, y - w * 0.05f, pt); c.drawLine(w * 0.54f, y, w * 0.70f, y, pt); }
             } else {
                 c.drawCircle(cx, cy, w * 0.38f, pt); pt.setStyle(Paint.Style.FILL); c.drawCircle(cx, w * 0.32f, w * 0.045f, pt);
                 pt.setStyle(Paint.Style.STROKE); c.drawLine(cx, w * 0.45f, cx, w * 0.70f, pt);
@@ -1250,19 +1261,104 @@ final class Overlay {
         return t;
     }
 
+    private void buildCheck() {
+        checkPane = new LinearLayout(ctx);
+        checkPane.setOrientation(LinearLayout.VERTICAL);
+        checkPane.setVisibility(View.GONE);
+        checkHead = new TextView(ctx);
+        checkHead.setTextSize(10); checkHead.setTextColor(Ui.DIM); checkHead.setTypeface(Typeface.MONOSPACE);
+        checkHead.setPadding(dp(4), 0, dp(4), dp(3));
+        checkPane.addView(checkHead);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+        hs.setHorizontalScrollBarEnabled(false);
+        checkPhases = new LinearLayout(ctx);
+        checkPhases.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(checkPhases);
+        checkPane.addView(hs, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        checkList = new LinearLayout(ctx);
+        checkList.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(checkList, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        sp.topMargin = dp(4);
+        checkPane.addView(sv, sp);
+    }
+
+    private TextView chip(String text, boolean on, View.OnClickListener l) {
+        TextView t = new TextView(ctx);
+        t.setText(text); t.setTextSize(10); t.setTypeface(Typeface.DEFAULT_BOLD); t.setGravity(Gravity.CENTER);
+        t.setTextColor(on ? 0xFF1E2227 : 0xFFD8D4C8);
+        t.setBackground(Ui.ripple(ctx, on ? 0xFFE8EAED : 0xFF2A2D31, 0x44FFFFFF, 8));
+        t.setPadding(dp(9), 0, dp(9), 0);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    /** Checklist page: aircraft family from the model field, phase follows the flight unless picked by hand. */
+    private void renderCheck() {
+        if (checkPane == null) return;
+        final boolean pt = Api.uiLang(ctx).equals("pt");
+        final String fam = Checklist.family(Api.field(ctx, "model"));
+        final boolean follow = Checklist.sel < 0;
+        final int ph = follow ? Checklist.auto(PilotService.hasPos, Phase.air, !Phase.onRwy.isEmpty(), PilotService.lastGs, Phase.etaMin) : Checklist.sel;
+        final java.util.List<String[]> items = Checklist.items(fam, ph);
+        String mdl = Api.field(ctx, "model").trim().toUpperCase();
+        checkHead.setText((mdl.isEmpty() ? Checklist.familyName(fam, pt) : mdl + " \u00B7 " + Checklist.familyName(fam, pt)) + "   " + Checklist.doneCount(fam, ph) + "/" + items.size());
+        String sig = fam + ph + follow + ":" + Checklist.doneCount(fam, ph) + pt;
+        if (sig.equals(checkSig)) return;   // nothing changed: keep the list (and its scroll position)
+        checkSig = sig;
+        checkPhases.removeAllViews();
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
+        cp.rightMargin = dp(4);
+        checkPhases.addView(chip("AUTO", follow, new View.OnClickListener() { @Override public void onClick(View v) { Checklist.sel = -1; checkSig = ""; renderCheck(); } }), cp);
+        for (int p = 0; p < Checklist.PHASES.length; p++) {
+            final int pp = p;
+            checkPhases.addView(chip(Checklist.PHASES[p][pt ? 1 : 0], !follow && p == ph, new View.OnClickListener() { @Override public void onClick(View v) { Checklist.sel = pp; checkSig = ""; renderCheck(); } }), cp);
+        }
+        if (follow) { for (int k = 0; k < checkPhases.getChildCount(); k++) if (k == ph + 1) ((TextView) checkPhases.getChildAt(k)).setTextColor(0xFFFFFFFF); }
+        checkList.removeAllViews();
+        for (int k = 0; k < items.size(); k++) {
+            final int idx = k;
+            final boolean d = Checklist.isDone(fam, ph, k);
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(5), dp(8), dp(5));
+            row.setBackground(Ui.ripple(ctx, d ? 0xFF22262A : 0xFF2A2D31, 0x44FFFFFF, 8));
+            TextView box = new TextView(ctx);
+            box.setText(d ? "\u2611" : "\u2610"); box.setTextSize(15); box.setTextColor(d ? Ui.GREEN : 0xFFD8D4C8);
+            row.addView(box, new LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.WRAP_CONTENT));
+            TextView it = new TextView(ctx);
+            it.setText(items.get(k)[pt ? 1 : 0]); it.setTextSize(11); it.setTextColor(d ? Ui.DIM : Ui.TXT);
+            row.addView(it, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView rs = new TextView(ctx);
+            rs.setText(items.get(k)[2]); rs.setTextSize(9); rs.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); rs.setTextColor(d ? Ui.GREEN : Ui.CYAN);
+            row.addView(rs);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Checklist.toggle(fam, ph, idx); checkSig = ""; renderCheck(); } });
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rp.bottomMargin = dp(3);
+            checkList.addView(row, rp);
+        }
+        TextView clr = chip(Api.t(ctx, "Clear this list", "Limpar esta lista"), false, new View.OnClickListener() { @Override public void onClick(View v) { Checklist.clearPhase(fam, ph); checkSig = ""; renderCheck(); } });
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
+        cl.topMargin = dp(4);
+        checkList.addView(clr, cl);
+    }
+    private String checkSig = "";
+
     private void buildHome() {
         homePane = new LinearLayout(ctx);
         homePane.setOrientation(LinearLayout.VERTICAL);
         homePane.setGravity(Gravity.CENTER);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
-        int[] icons = { 0, 1, 2 }, targets = { 1, 2, 3 };
-        for (int i = 0; i < 4; i++) {   // 4th slot kept free for the Checklist app
+        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), Api.t(ctx, "Checklist", "Checklist") };
+        int[] icons = { 0, 1, 2, 4 }, targets = { 1, 2, 3, 4 };
+        for (int i = 0; i < 4; i++) {
             LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(96), 1f);
             q.leftMargin = dp(5); q.rightMargin = dp(5);
-            if (i < 3) row.addView(tile(icons[i], names[i], targets[i]), q);
-            else { View sp = new View(ctx); sp.setVisibility(View.INVISIBLE); row.addView(sp, q); }
+            row.addView(tile(icons[i], names[i], targets[i]), q);
         }
         homePane.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         homeInfo = new TextView(ctx);
@@ -1282,6 +1378,7 @@ final class Overlay {
         radioPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
         flightPane.setLayoutParams(big ? new LinearLayout.LayoutParams(fill) : new LinearLayout.LayoutParams(wrap));
         if (homePane != null) homePane.setLayoutParams(new LinearLayout.LayoutParams(fill));
+        if (checkPane != null) checkPane.setLayoutParams(new LinearLayout.LayoutParams(fill));
         LinearLayout.LayoutParams mm = (LinearLayout.LayoutParams) mini.view().getLayoutParams();
         if (miniFixedH == 0) miniFixedH = mm.height;
         mm.height = big ? 0 : miniFixedH;
@@ -1388,7 +1485,7 @@ final class Overlay {
         segRow = seg;
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 8));
-        bPlanTab = small(Api.t(ctx, "Flight plan", "Plano de voo"), Ui.SECONDARY);
+        bPlanTab = small(Api.t(ctx, "Flight", "Voo"), Ui.SECONDARY);
         bMiniTab = small(Api.t(ctx, "Minimap", "Minimapa"), Ui.SECONDARY);
         bPlanTab.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { miniView = false; refresh(); updateFlight(); } });
         bMiniTab.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { miniView = true; refresh(); updateFlight(); } });
@@ -1527,6 +1624,7 @@ final class Overlay {
             radioPane.setVisibility(page == 1 ? View.VISIBLE : View.GONE);
             flightPane.setVisibility(page == 2 || page == 3 ? View.VISIBLE : View.GONE);
             if (homePane != null) homePane.setVisibility(page == 0 ? View.VISIBLE : View.GONE);
+            if (checkPane != null) { checkPane.setVisibility(page == 4 ? View.VISIBLE : View.GONE); if (page == 4) renderCheck(); }
         } else {
             radioPane.setVisibility(flightTab ? View.GONE : View.VISIBLE);
             flightPane.setVisibility(flightTab ? View.VISIBLE : View.GONE);
@@ -1541,8 +1639,8 @@ final class Overlay {
         bHide.setVisibility(big ? View.GONE : View.VISIBLE);
         bBig.setVisibility(View.GONE);
         bMin.setVisibility(big ? View.GONE : View.VISIBLE);
-        String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
-        pageTitle.setText(big ? pn[Math.max(0, Math.min(3, page))] : "ATC");
+        String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight", "Voo"), Api.t(ctx, "Map", "Mapa"), "Checklist" };
+        pageTitle.setText(big ? pn[Math.max(0, Math.min(4, page))] : "ATC");
         if (homeInfo != null) homeInfo.setText(Api.callsign(ctx).trim().toUpperCase() + "  \u00B7  " + phaseLabel() + (PilotService.contact == null || PilotService.contact.isEmpty() ? "" : "  \u00B7  " + PilotService.contact));
         bBig.setText(big ? "\u2921" : "\u2922");
         bHide.setText(hideTabs ? "\u2304" : "\u2303");
