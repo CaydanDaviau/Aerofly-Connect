@@ -88,7 +88,7 @@ final class Overlay {
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
     private int logVer = -1;
-    private LinearLayout logCard, menuCard;
+    private LinearLayout logCard, menuCard, freqBox, pRow;
     private TextView menuTitle, logChip;
     private boolean menuBuilt, logEmpty = true;
     private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink;
@@ -514,6 +514,12 @@ final class Overlay {
             // Emergency (Mayday): two taps, the second within 4 s; once declared the same button cancels it.
             bEmerg = small("Mayday", Ui.DANGER);
             bProc = small("", Ui.SECONDARY);
+            bProc.setAllCaps(false); bProc.setTextSize(12); bProc.setTypeface(Typeface.DEFAULT_BOLD);
+            bProc.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            bProc.setPadding(dp(8), dp(3), dp(8), dp(3));
+            bProc.setMinHeight(dp(40)); bProc.setMinimumHeight(dp(40));
+            bProc.setStateListAnimator(null);
+            bProc.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
             bProc.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     procOpen = !procOpen;
@@ -767,7 +773,7 @@ final class Overlay {
                     View.MeasureSpec.makeMeasureSpec(8000, View.MeasureSpec.AT_MOST));
             int full = panel.getMeasuredHeight();
             // taller than the screen: shrink the whole panel proportionally instead of cutting it
-            float f = Math.max(0.5f, Math.min(1f, (dm.heightPixels - dp(6)) / (float) Math.max(1, full)));
+            float f = Math.max(0.5f, Math.min(big ? 0.85f : 1f, (dm.heightPixels - dp(6)) / (float) Math.max(1, full)));
             if (f < 1f) {
                 panel.getLayoutParams().height = full;
                 panel.setPivotX(0); panel.setPivotY(0);
@@ -834,18 +840,30 @@ final class Overlay {
             bEmerg.setMinWidth(dp(64));
             mh.addView(bEmerg, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)));
             menuCard.addView(mh);
-            View[] inner = { ctxView, msgCard, bAtis, reqGrid, atisBox };
+            pRow = new LinearLayout(ctx);
+            pRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (View v : new View[] { bProc, bAtis }) if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f); p1.rightMargin = dp(2);
+            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); p2.leftMargin = dp(2);
+            pRow.addView(bProc, p1); pRow.addView(bAtis, p2);
+            freqBox = new LinearLayout(ctx);
+            freqBox.setOrientation(LinearLayout.VERTICAL);
+            for (View v : new View[] { freqRow, quickRow }) {
+                if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+                freqBox.addView(v);
+            }
+            View[] inner = { ctxView, msgCard, pRow, reqGrid, atisBox };
             for (View v : inner) {
                 if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
                 if (v == msgCard || v == atisBox) { LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); q.topMargin = dp(3); menuCard.addView(v, q); }
-                else if (v == bAtis) menuCard.addView(v);
+                else if (v == pRow) { LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); q.topMargin = dp(3); menuCard.addView(v, q); }
                 else menuCard.addView(v);
             }
             ctxView.setPadding(0, dp(3), 0, 0);
         }
         if (arranged == (big ? 1 : 0)) return;
         arranged = big ? 1 : 0;
-        View[] all = { logCard, menuCard, evView, freqRow, quickRow, chatRow, flightPane };
+        View[] all = { logCard, menuCard, evView, freqBox, chatRow, flightPane };
         for (View v : all) if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
         radioPane.removeAllViews(); colL.removeAllViews(); colR.removeAllViews();
         logScroll.setMinimumHeight(big ? dp(150) : 0);
@@ -856,15 +874,16 @@ final class Overlay {
             radioPane.addView(logCard);
             radioPane.addView(evView);
             radioPane.addView(menuCard, gap);
-            radioPane.addView(freqRow); radioPane.addView(quickRow); radioPane.addView(chatRow);
+            radioPane.addView(freqBox); radioPane.addView(chatRow);
             panel.addView(flightPane);
         } else {
             radioPane.setOrientation(LinearLayout.HORIZONTAL);
             colL.addView(evView);
             colL.addView(flightPane);
+            colL.addView(freqBox, gap);
             colR.addView(logCard);
             colR.addView(menuCard, gap);
-            colR.addView(freqRow); colR.addView(quickRow); colR.addView(chatRow);
+            colR.addView(chatRow, gap);
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             l.rightMargin = dp(5);
             LinearLayout.LayoutParams r = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
@@ -1162,13 +1181,13 @@ final class Overlay {
         evView.setVisibility(evl.isEmpty() || (flightTab && !big) ? View.GONE : View.VISIBLE);
         alertView.setText(alertText);
         alertView.setVisibility(alertText.isEmpty() ? View.GONE : View.VISIBLE);
-        reqGrid.setVisibility(!atisOpen ? View.VISIBLE : View.GONE);
+        reqGrid.setVisibility(procOpen && !atisOpen ? View.VISIBLE : View.GONE);
+        freqBox.setVisibility(big && hideTabs ? View.GONE : View.VISIBLE);
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
         bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : Ui.STROKE);
         atisBox.setVisibility(atisOpen ? View.VISIBLE : View.GONE);
         String aIcao = atisIcao();
-        rowText(bAtis, atisOpen ? Api.t(ctx, "Back", "Voltar") : (atisShownLetter.isEmpty() ? Api.t(ctx, "Get ATIS", "Obter ATIS") : "ATIS " + atisShownLetter),
-                atisOpen ? "" : Api.t(ctx, "Request information at ", "Informação em ") + (aIcao.isEmpty() ? "-" : aIcao));
+        rowText(bAtis, atisOpen ? Api.t(ctx, "Back", "Voltar") : (atisShownLetter.isEmpty() ? "ATIS" : "ATIS " + atisShownLetter), "");
         String arrU = Api.field(ctx, "arr").trim().toUpperCase(), depU = Api.field(ctx, "dep").trim().toUpperCase();
         rowText(bClr, Api.t(ctx, "Request clearance", "Pedir autorização"), call("clearance"));
         rowText(bPush, Api.t(ctx, "Request pushback", "Pedir pushback"), call("pushback"));
