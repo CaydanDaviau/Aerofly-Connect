@@ -211,11 +211,11 @@ final class Overlay {
                 @Override protected void onDraw(Canvas c) {
                     super.onDraw(c);
                     float w = getWidth(), hh = getHeight(), cx = w / 2f, cy = hh / 2f;
-                    pt.setColor(Ui.CYAN);
+                    pt.setColor(0xCCFFFFFF);
                     pt.setStyle(Paint.Style.FILL);
-                    c.drawCircle(cx, cy, w * 0.08f, pt);
+                    c.drawCircle(cx, cy, w * 0.07f, pt);
                     pt.setStyle(Paint.Style.STROKE);
-                    pt.setStrokeWidth(w * 0.055f);
+                    pt.setStrokeWidth(w * 0.04f);
                     pt.setStrokeCap(Paint.Cap.ROUND);
                     for (int i = 1; i <= 2; i++) {
                         float r = w * (0.12f + 0.12f * i);
@@ -227,9 +227,9 @@ final class Overlay {
             };
             bubble.setContentDescription("ATC");
             bubbleBg = new GradientDrawable();
-            bubbleBg.setShape(GradientDrawable.OVAL);
-            bubbleBg.setColor(0xCC012C33);
-            bubbleBg.setStroke(dp(1), Ui.STROKE);
+            bubbleBg.setShape(GradientDrawable.RECTANGLE);
+            bubbleBg.setColor(0x33000000);
+            bubbleBg.setStroke(dp(1), 0x99FFFFFF);
             bubble.setBackground(bubbleBg);
             bubble.setOnTouchListener(dragger);
             root.addView(bubble, new FrameLayout.LayoutParams(dp(34), dp(34)));
@@ -1186,7 +1186,7 @@ final class Overlay {
         freqBox.setVisibility(View.VISIBLE);
         menuCard.setVisibility(big && hideTabs && it == null ? View.GONE : View.VISIBLE);
         bProc.setText(procOpen ? Api.t(ctx, "Procedures \u2304", "Procedimentos \u2304") : Api.t(ctx, "Procedures \u203A", "Procedimentos \u203A"));
-        bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : Ui.STROKE);
+        bubbleBg.setStroke(dp(it != null ? 2 : 1), it != null ? 0xFFFFB020 : 0x99FFFFFF);
         atisBox.setVisibility(atisOpen ? View.VISIBLE : View.GONE);
         String aIcao = atisIcao();
         rowText(bAtis, atisOpen ? Api.t(ctx, "Back", "Voltar") : (atisShownLetter.isEmpty() ? "ATIS" : "ATIS " + atisShownLetter), "");
