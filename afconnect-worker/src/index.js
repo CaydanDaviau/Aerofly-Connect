@@ -2570,7 +2570,7 @@ export class Hub {
     }
     if (m === "GET" && p === "/api/taxi") {
       const icao = String(url.searchParams.get("icao_address") || "").toUpperCase();
-      const target = [...this.clients.values()].find(c => c.pos && c.pos.icao_address === icao);
+      const target = icao ? [...this.clients.values()].find(c => c.pos && c.pos.icao_address === icao) : this.clients.get(key);   // no id = the caller's own route
       if (!target || !target.taxi || Date.now() >= target.taxi.until || (secOf(target) !== reqSec(request))) return json({ error: "no taxi route" }, 404);
       return json(target.taxi);
     }

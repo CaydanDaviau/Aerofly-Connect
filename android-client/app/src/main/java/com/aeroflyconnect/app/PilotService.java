@@ -27,6 +27,8 @@ public class PilotService extends Service {
     // Last valid sim position, read by the map screen.
     static volatile boolean hasPos;
     static volatile double lastLat, lastLon, lastHdg, lastGs, lastAlt, lastVs;
+    static volatile long lastPosAt;
+    private GuideOverlay guide;
 
     static volatile boolean mapShown;
     /** The overlay's mini map is showing: traffic is wanted like for the full map. */
@@ -126,6 +128,7 @@ public class PilotService extends Service {
 
         inst = this;
         RadioLog.clear(); Phase.reset(); evAt = 0; evLine = ""; emergency = false; wasAir = false; fqDep = ""; fqArr = ""; contact = "";
+        if (GuideOverlay.allowed(this)) { guide = new GuideOverlay(this); guide.show(); }   // added first = drawn under the ATC window
         if (Overlay.allowed(this)) { overlay = new Overlay(this); overlay.show(); }
 
         RadioPlayer.start(this, "pilot");   // background radio (only plays if enabled in Settings)
@@ -191,6 +194,7 @@ public class PilotService extends Service {
                 if (pos != null) {
                     lastLat = pos.optDouble("latitude"); lastLon = pos.optDouble("longitude");
                     lastHdg = pos.optDouble("heading_true", 0); lastGs = pos.optDouble("ground_speed", 0);
+                    lastPosAt = System.currentTimeMillis();
                     lastAlt = pos.optDouble("altitude_ft", 0); lastVs = pos.optDouble("vertical_speed_ft_min", 0); hasPos = true;
                     addTrace(lastLat, lastLon, System.currentTimeMillis());
                     boolean airNow = Phase.phaseName.equals("air");
@@ -276,6 +280,7 @@ public class PilotService extends Service {
             Phase.reset();
             trafficJson = null; trafficAt = 0;
             if (overlay != null) { overlay.hide(); overlay = null; }
+            if (guide != null) { guide.hide(); guide = null; }
             PipReply.clear();
             simState = "-";
             if (wl != null && wl.isHeld()) wl.release();
@@ -647,6 +652,7 @@ public class PilotService extends Service {
     public void onDestroy() {
         stopFlag = true;
         if (overlay != null) overlay.hide();
+        if (guide != null) { guide.hide(); guide = null; }
         if (worker != null) worker.interrupt();
         super.onDestroy();
     }
