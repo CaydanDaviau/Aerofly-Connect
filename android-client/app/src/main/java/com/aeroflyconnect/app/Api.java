@@ -118,6 +118,8 @@ final class Api {
     // taxi guide (projected route over the sim): switch + calibration (fov degrees, eye height in 0.1 m, horizon in % of screen height)
     static boolean guideOn(Context c) { return prefs(c).getBoolean("guide_on", false); }
     static void setGuideOn(Context c, boolean on) { prefs(c).edit().putBoolean("guide_on", on).apply(); }
+    static boolean guideTrackOn(Context c) { return prefs(c).getBoolean("guide_track", false); }
+    static void setGuideTrackOn(Context c, boolean on) { prefs(c).edit().putBoolean("guide_track", on).apply(); }
     static int guideFov(Context c) { return prefs(c).getInt("guide_fov", 70); }
     static int guideEye(Context c) { return prefs(c).getInt("guide_eye", 40); }
     static int guideHor(Context c) { return prefs(c).getInt("guide_hor", 45); }
