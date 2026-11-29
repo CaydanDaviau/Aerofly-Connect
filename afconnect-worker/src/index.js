@@ -1555,7 +1555,7 @@ export class Hub {
     if (!stream || (action !== "replay" && stream.meta.sender !== a.key)) return;
     if (action === "chunk") {
       const chunk = String(d.data || "");
-      if (!chunk || chunk.length > 12000 || stream.bytes + chunk.length > 1_500_000 || stream.ended) return;
+      if (!chunk || chunk.length > 12000 || stream.bytes + chunk.length > 2_600_000 || stream.ended) return;
       stream.chunks.push(chunk); stream.bytes += chunk.length; stream.at = Date.now();
       const event = JSON.stringify({ push: "voice_stream", event: "chunk", id, data: chunk, seq: stream.chunks.length - 1 });
       { const done = new Set(); for (const peer of this.ctx.getWebSockets().reverse()) { const pa = peer.deserializeAttachment() || {}; if (stream.peers.includes(pa.key) && !done.has(pa.key)) { done.add(pa.key); try { peer.send(event); } catch (e) {} } } }

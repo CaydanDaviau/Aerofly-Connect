@@ -1063,6 +1063,8 @@ function playBuf(buf){lastBuf=buf;$('replayVoiceBtn').disabled=false;var c=ac_()
       for(var i=0;i<n;i++)d[i]=(Math.random()*2-1)*.25*(1-i/n);
       var ns=c.createBufferSource();ns.buffer=nb;var ng=c.createGain();ng.gain.value=.5;ns.connect(ng);ng.connect(c.destination);ns.start(t+buf.duration)}
 $('replayVoiceBtn').onclick=function(){if(lastBuf)playBuf(lastBuf)};
+/* 16 kHz mono for the stream: linear resampling, continuous across blocks (a 3x smaller stream than raw 48 kHz, so ~45 s fits the server limit) */
+function rs16(f,rate,s){if(rate<=16000)return new Float32Array(f);var step=rate/16000,x=new Float32Array(f.length+1);x[0]=s.last===null?f[0]:s.last;x.set(f,1);var out=[],t=s.t;while(t<x.length-1){var i=Math.floor(t),fr=t-i;out.push(x[i]+(x[i+1]-x[i])*fr);t+=step}s.t=t-(x.length-1);s.last=x[x.length-1];return new Float32Array(out)}
 function pcmB64(f){var a=new Int16Array(f.length);for(var i=0;i<f.length;i++)a[i]=Math.max(-32768,Math.min(32767,Math.round(f[i]*32767)));var u=new Uint8Array(a.buffer),s='';for(var j=0;j<u.length;j++)s+=String.fromCharCode(u[j]);return btoa(s)}
 function pcmFromB64(b){var u=b64buf(b);return new Int16Array(u)}
 function streamPlay(chunks,sr){var total=0;chunks.forEach(function(x){total+=x.length});if(!total)return;var all=new Int16Array(total),off=0;chunks.forEach(function(x){all.set(x,off);off+=x.length});var c=ac_();if(!c)return;var buf=c.createBuffer(1,all.length,sr||16000),d=buf.getChannelData(0);for(var i=0;i<all.length;i++)d[i]=all[i]/32768;lastBuf=buf;$("replayVoiceBtn").disabled=false}
@@ -1079,14 +1081,14 @@ function pttStart(btn){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.AudioContext){toast(L('Live microphone not supported','Microfone ao vivo indisponível'));return}
   if(!ws||ws.readyState!==1){toast(L('Live connection unavailable','Conexão ao vivo indisponível'));return}
   pttBusy=true;btn.classList.add('rec');btn.textContent=L('LIVE PTT · release to stop','PTT AO VIVO · solte para parar');
-  var cancelled=false,streamId='atc'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),st=null,src=null,proc=null,ctx=null,sent=0,localChunks=[];
+  var cancelled=false,streamId='atc'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),st=null,src=null,proc=null,ctx=null,sent=0,localChunks=[],rsS={t:0,last:null};
   rec={cancel:function(){cancelled=true}};
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}}).then(function(media){
     if(!pttBusy||cancelled){media.getTracks().forEach(function(t){t.stop()});return}st=media;ctx=ac_();src=ctx.createMediaStreamSource(st);proc=ctx.createScriptProcessor(2048,1,1);
-    ws.send(JSON.stringify({voice_stream:'start',id:streamId,direction:'down',holder:holder,icao_address:btn.getAttribute('data-icao'),freq:talkFreq(),sampleRate:ctx.sampleRate}));
-    proc.onaudioprocess=function(e){if(!pttBusy||!ws||ws.readyState!==1)return;var f=e.inputBuffer.getChannelData(0),chunk=new Float32Array(f);if(sent<20000){var b=pcmB64(chunk);ws.send(JSON.stringify({voice_stream:'chunk',id:streamId,data:b}));localChunks.push(pcmFromB64(b));sent+=chunk.length*1000/ctx.sampleRate}var out=e.outputBuffer.getChannelData(0);out.fill(0)};
+    ws.send(JSON.stringify({voice_stream:'start',id:streamId,direction:'down',holder:holder,icao_address:btn.getAttribute('data-icao'),freq:talkFreq(),sampleRate:16000}));
+    proc.onaudioprocess=function(e){if(!pttBusy||!ws||ws.readyState!==1)return;var f=e.inputBuffer.getChannelData(0),chunk=rs16(f,ctx.sampleRate,rsS);if(sent<45000){if(chunk.length){var b=pcmB64(chunk);ws.send(JSON.stringify({voice_stream:'chunk',id:streamId,data:b}));localChunks.push(pcmFromB64(b))}sent+=f.length*1000/ctx.sampleRate}else if(!rsS.capped){rsS.capped=1;toast(L('Transmission limit reached (45 s)','Limite de transmissão atingido (45 s)'))}var out=e.outputBuffer.getChannelData(0);out.fill(0)};
     src.connect(proc);proc.connect(ctx.destination);rec={cancel:function(){cancelled=true}};
-    rec.stop=function(){try{proc.disconnect();src.disconnect()}catch(e){};if(st)st.getTracks().forEach(function(t){t.stop()});if(ws&&ws.readyState===1)ws.send(JSON.stringify({voice_stream:'end',id:streamId}));streamPlay(localChunks,ctx?ctx.sampleRate:16000);};
+    rec.stop=function(){try{proc.disconnect();src.disconnect()}catch(e){};if(st)st.getTracks().forEach(function(t){t.stop()});if(ws&&ws.readyState===1)ws.send(JSON.stringify({voice_stream:'end',id:streamId}));streamPlay(localChunks,16000);};
   }).catch(function(){pttBusy=false;toast(L('Microphone blocked','Microfone bloqueado'));renderStrips(true)})}
 function pttStop(){if(!pttBusy)return;pttBusy=false;if(rec&&rec.stop)rec.stop();else if(rec&&rec.cancel)rec.cancel();rec=null;renderStrips(true)}
 $('strips').addEventListener('pointerdown',function(e){var b=e.target.closest('#ptt');if(b){e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(x){}pttStart(b)}});
