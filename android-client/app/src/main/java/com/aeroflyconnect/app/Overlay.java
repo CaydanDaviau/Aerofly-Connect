@@ -3,6 +3,8 @@ package com.aeroflyconnect.app;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.PixelFormat;
@@ -91,6 +93,12 @@ final class Overlay {
     private static int page = 0;   // tablet page: 0 home, 1 radio, 2 flight plan, 3 map
     private int miniFixedH;
     private boolean fitBig;
+    private LinearLayout keyRow;
+    private final TextView[] keys = new TextView[4];
+    private TextView clockView;
+    private final java.util.IdentityHashMap<View, Drawable> orig = new java.util.IdentityHashMap<>();
+    private final java.util.IdentityHashMap<View, Drawable> cur = new java.util.IdentityHashMap<>();
+    private boolean tinted;
     private LinearLayout telemCard;
     private ScrollView planScroll;
     private Button bPlanTab, bMiniTab;
@@ -103,6 +111,7 @@ final class Overlay {
         @Override public void run() {
             if (!expanded) return;
             if (flightTab || big) updateFlight();
+            if (big && clockView != null) updateClock();
             h.postDelayed(this, 1000);
         }
     };
@@ -311,6 +320,39 @@ final class Overlay {
             LinearLayout.LayoutParams hhp = new LinearLayout.LayoutParams(dp(28), dp(22));
             hhp.rightMargin = dp(4);
             head.addView(bHome, 0, hhp);
+            clockView = new TextView(ctx);
+            clockView.setTextSize(10);
+            clockView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            clockView.setTextColor(Ui.TXT);
+            clockView.setGravity(Gravity.CENTER);
+            clockView.setPadding(dp(4), 0, dp(6), 0);
+            clockView.setVisibility(View.GONE);
+            head.addView(clockView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(22)));
+            keyRow = new LinearLayout(ctx);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            keyRow.setGravity(Gravity.CENTER_VERTICAL);
+            keyRow.setVisibility(View.GONE);
+            String[] kn = { "HOME", Api.t(ctx, "RADIO", "R\u00C1DIO"), Api.t(ctx, "PLAN", "PLANO"), Api.t(ctx, "MAP", "MAPA") };
+            for (int i = 0; i < 4; i++) {
+                final int target = i;
+                TextView kv = new TextView(ctx);
+                kv.setText(kn[i]); kv.setTextSize(8); kv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                kv.setGravity(Gravity.CENTER);
+                kv.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openPage(target); } });
+                keys[i] = kv;
+                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(0, dp(20), 1f);
+                kp.leftMargin = dp(3); kp.rightMargin = dp(3);
+                keyRow.addView(kv, kp);
+            }
+            TextView pwr = new TextView(ctx);
+            pwr.setText("PWR"); pwr.setTextSize(8); pwr.setTypeface(Typeface.MONOSPACE, Typeface.BOLD); pwr.setGravity(Gravity.CENTER);
+            pwr.setTextColor(0xFFD8D4C8);
+            pwr.setBackground(Ui.ripple(ctx, 0xFF2A2D31, 0x44FFFFFF, 4));
+            pwr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { autoExpanded = false; setExpanded(false); } });
+            LinearLayout.LayoutParams pp0 = new LinearLayout.LayoutParams(dp(40), dp(20));
+            pp0.leftMargin = dp(10);
+            keyRow.addView(pwr, pp0);
+            panel.addView(keyRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22)));
             panel.addView(head);
 
             LinearLayout tabs = new LinearLayout(ctx);
@@ -965,6 +1007,7 @@ final class Overlay {
         if (swayAnim != null) { swayAnim.cancel(); swayAnim = null; }
         if (!on) {
             tabletOn = false;
+            retint(panel, false); tinted = false;
             panel.setPadding(dp(6), dp(2), dp(6), dp(6));
             panel.setBackground(Ui.shape(ctx, 0xEB012C33, Ui.STROKE, 12));
             panel.setRotationX(0); panel.setRotationY(0); panel.setTranslationY(0); panel.setAlpha(1f);
@@ -973,12 +1016,8 @@ final class Overlay {
         }
         final boolean first = !tabletOn;
         tabletOn = true;
-        panel.setPadding(dp(11), dp(7), dp(11), dp(11));
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(20));
-        g.setColor(0xF2121A1D);
-        g.setStroke(dp(2), 0x88C8D4D8);
-        panel.setBackground(g);
+        panel.setPadding(dp(21), dp(5), dp(21), dp(14));
+        panel.setBackground(new Bezel());
         panel.setElevation(dp(10));
         panel.setCameraDistance(9000f * ctx.getResources().getDisplayMetrics().density);
         final int w = panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : panel.getWidth(), hh = panel.getLayoutParams().height > 0 ? panel.getLayoutParams().height : panel.getHeight();
@@ -1020,6 +1059,92 @@ final class Overlay {
     private int tabletH(DisplayMetrics dm) { return Math.min(dp(360), dm.heightPixels - dp(16)); }
     private int tabletW(DisplayMetrics dm) { return Math.min(Math.min(dp(620), dm.widthPixels - dp(16)), Math.round(tabletH(dm) * 1.75f)); }
 
+
+    /** Graphite bezel with a dark screen and decorative side keys (EFB look). */
+    private final class Bezel extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        @Override public void draw(Canvas c) {
+            float W = getBounds().width(), H = getBounds().height();
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF17191C);
+            r.set(0, 0, W, H); c.drawRoundRect(r, dp(18), dp(18), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0x88C8D0D4);
+            r.set(dp(1), dp(1), W - dp(1), H - dp(1)); c.drawRoundRect(r, dp(17), dp(17), p);
+            float top = dp(32), left = dp(18), bot = H - dp(10), right = W - dp(18);
+            p.setStyle(Paint.Style.FILL); p.setColor(0xFF2A2D32);
+            r.set(left, top, right, bot); c.drawRoundRect(r, dp(10), dp(10), p);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(0x55000000);
+            c.drawRoundRect(r, dp(10), dp(10), p);
+            float kh = dp(20), gap = (bot - top - 5 * kh) / 6f;
+            for (int i = 0; i < 5; i++) {
+                float y = top + gap + i * (kh + gap);
+                for (int side = 0; side < 2; side++) {
+                    float x0 = side == 0 ? dp(3) : W - dp(14);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xFF24272B);
+                    r.set(x0, y, x0 + dp(11), y + kh); c.drawRoundRect(r, dp(2), dp(2), p);
+                    p.setColor(0xFFC9C4B6); r.set(x0 + dp(2), y + kh / 2f - dp(1), x0 + dp(9), y + kh / 2f + dp(1)); c.drawRect(r, p);
+                }
+            }
+        }
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    private static int neutral(int c) {
+        int a = c >>> 24, r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        if (Math.max(r, Math.max(g, b)) > 0x70) return c;   // accents stay as they are
+        int gr = Math.round(0.30f * r + 0.59f * g + 0.11f * b);
+        int n = 0x30 + Math.round(gr * 0.9f);
+        return (a << 24) | (n << 16) | (n << 8) | n;
+    }
+
+    private Drawable neutralCopy(Drawable d) {
+        try {
+            Drawable.ConstantState cs = d.getConstantState();
+            if (cs == null) return null;
+            Drawable cp = cs.newDrawable().mutate();
+            GradientDrawable g = null;
+            if (cp instanceof RippleDrawable) { Drawable in = ((RippleDrawable) cp).getDrawable(0); if (in instanceof GradientDrawable) g = (GradientDrawable) in; }
+            else if (cp instanceof GradientDrawable) g = (GradientDrawable) cp;
+            if (g == null || g.getColor() == null) return null;
+            int c0 = g.getColor().getDefaultColor();
+            if (neutral(c0) == c0) return null;
+            g.setColor(neutral(c0));
+            g.setStroke(dp(1), 0x44FFFFFF);
+            return cp;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Tablet palette: dark backgrounds turn neutral grey (accents keep their colour); undone for the compact panel. */
+    private void retint(View v, boolean on) {
+        Drawable bg = v.getBackground();
+        if (on) {
+            if (bg != null && !(bg instanceof Bezel) && cur.get(v) != bg) {
+                Drawable n = neutralCopy(bg);
+                if (n != null) { orig.put(v, bg); cur.put(v, n); v.setBackground(n); }
+            }
+        } else if (orig.containsKey(v)) {
+            if (bg == cur.get(v)) v.setBackground(orig.get(v));
+            orig.remove(v); cur.remove(v);
+        }
+        if (v instanceof ViewGroup) { ViewGroup vg = (ViewGroup) v; for (int i = 0; i < vg.getChildCount(); i++) retint(vg.getChildAt(i), on); }
+    }
+
+    private void updateClock() {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("EEE d MMM  HH:mm'Z'", java.util.Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        clockView.setText(f.format(new java.util.Date()));
+    }
+
+    private void styleKeys() {
+        for (int i = 0; i < 4; i++) {
+            boolean act = (i == 0 && page == 0) || (i == 1 && page == 1) || (i == 2 && page == 2) || (i == 3 && page == 3);
+            keys[i].setTextColor(act ? 0xFF1E2227 : 0xFFD8D4C8);
+            keys[i].setBackground(Ui.ripple(ctx, act ? 0xFFE8EAED : 0xFF2A2D31, 0x44FFFFFF, 4));
+        }
+    }
+
     /** Tablet pages. */
     private void openPage(int n) {
         if (n == 4) { page = 1; if (!atisOpen) toggleAtis(); }
@@ -1028,11 +1153,11 @@ final class Overlay {
     }
 
     private final class Ic extends View {
-        private final int kind; private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG); private final RectF rf = new RectF();
+        private final int kind; int col = Ui.CYAN; private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG); private final RectF rf = new RectF();
         Ic(int k) { super(ctx); kind = k; }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), cx = w / 2f, cy = getHeight() / 2f;
-            pt.setColor(Ui.CYAN); pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(w * 0.06f); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
+            pt.setColor(col); pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(w * 0.06f); pt.setStrokeCap(Paint.Cap.ROUND); pt.setStrokeJoin(Paint.Join.ROUND);
             if (kind == 0) {
                 pt.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, w * 0.07f, pt); pt.setStyle(Paint.Style.STROKE);
                 for (int i = 1; i <= 3; i++) { float r = w * (0.10f + 0.11f * i); rf.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rf, -45, 90, false, pt); c.drawArc(rf, 135, 90, false, pt); }
@@ -1056,10 +1181,11 @@ final class Overlay {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        t.setBackground(Ui.ripple(ctx, Ui.FIELD, Ui.STROKE, 14));
-        t.addView(new Ic(icon), new LinearLayout.LayoutParams(dp(40), dp(40)));
+        t.setBackground(Ui.ripple(ctx, 0xFFE8EAED, 0xFFFFFFFF, 14));
+        Ic ic = new Ic(icon); ic.col = 0xFF20262B;
+        t.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
         TextView tv = new TextView(ctx);
-        tv.setText(label); tv.setTextSize(11); tv.setTypeface(Typeface.DEFAULT_BOLD); tv.setTextColor(Ui.TXT); tv.setGravity(Gravity.CENTER);
+        tv.setText(label); tv.setTextSize(11); tv.setTypeface(Typeface.DEFAULT_BOLD); tv.setTextColor(0xFF20262B); tv.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams lpt = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lpt.topMargin = dp(5);
         t.addView(tv, lpt);
@@ -1073,12 +1199,13 @@ final class Overlay {
         homePane.setGravity(Gravity.CENTER);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa"), "ATIS" };
-        int[] icons = { 0, 1, 2, 3 }, targets = { 1, 2, 3, 4 };
-        for (int i = 0; i < 4; i++) {
+        String[] names = { Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
+        int[] icons = { 0, 1, 2 }, targets = { 1, 2, 3 };
+        for (int i = 0; i < 4; i++) {   // 4th slot kept free for the Checklist app
             LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(96), 1f);
             q.leftMargin = dp(5); q.rightMargin = dp(5);
-            row.addView(tile(icons[i], names[i], targets[i]), q);
+            if (i < 3) row.addView(tile(icons[i], names[i], targets[i]), q);
+            else { View sp = new View(ctx); sp.setVisibility(View.INVISIBLE); row.addView(sp, q); }
         }
         homePane.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         homeInfo = new TextView(ctx);
@@ -1349,7 +1476,10 @@ final class Overlay {
         tabStyle(tabRadio, !flightTab); tabStyle(tabFlight, flightTab);
         arrangeRadio();
         fitPages();
-        bHome.setVisibility(big && page != 0 ? View.VISIBLE : View.GONE);
+        bHome.setVisibility(View.GONE);
+        keyRow.setVisibility(big ? View.VISIBLE : View.GONE);
+        clockView.setVisibility(big ? View.VISIBLE : View.GONE);
+        if (big) { styleKeys(); updateClock(); if (expanded) retint(panel, true); }
         bHide.setVisibility(big ? View.GONE : View.VISIBLE);
         String[] pn = { "ATC", Api.t(ctx, "Radio", "R\u00E1dio"), Api.t(ctx, "Flight plan", "Plano de voo"), Api.t(ctx, "Map", "Mapa") };
         pageTitle.setText(big ? pn[Math.max(0, Math.min(3, page))] : "ATC");
