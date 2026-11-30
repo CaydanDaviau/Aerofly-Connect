@@ -215,6 +215,15 @@ input,select{min-height:26px;padding:2px 6px;font-size:12px}
 #evlog{font-size:11px}
 .mecard{padding:6px}#meSet button{min-height:30px}
 }
+/* ===== v2 stage 4: airport tab ===== */
+#apInfo{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+#apInfo .strip{margin-bottom:6px}
+.rwc{border-left-color:#5a646a}.rwc.idle{opacity:.6}
+.rwc .r1,.rwc .r3{display:flex;align-items:center;gap:6px}
+.rwc .r3{font-size:12px;color:#cfd6d9;margin-top:2px}
+.seq{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border:1px solid var(--grn);color:var(--grn);font-size:12px}
+#apInfo .st .r3{font-size:12px}
+#apInfo .empty{padding:4px 2px}
 </style>
 </head>
 <body>
@@ -244,7 +253,7 @@ input,select{min-height:26px;padding:2px 6px;font-size:12px}
     <div id="strips" class="t-traffic">
       <div class="pane" id="pTraffic"><div id="rq"></div><div id="filters"></div><div id="list"></div></div>
       <div class="pane" id="pAircraft"><div id="acPanel"></div><div id="acFoot"><button id="replayVoiceBtn" title="Replay the last voice message (sent or received). Plays locally, nothing is transmitted." disabled>Replay last</button></div></div>
-      <div class="pane" id="pAirport"><div id="apList"></div></div>
+      <div class="pane" id="pAirport"><div id="apInfo"></div><div id="apList"></div></div>
       <div class="pane" id="pLog"><div id="evlog"><div class="hd" id="evHd"></div><div class="bd" id="evBd"></div></div></div>
       <div class="pane" id="pMe"><div id="meCard"></div><div id="meSet"><button id="autoMsgBtn" title="Send the pilot a text when you grant a clearance">Auto msg: on</button>
     <div id="menu"><button id="voiceBtn" title="Voice on/off">Voice: on</button>
@@ -744,6 +753,49 @@ function rqAct(id,act){var q=rqOf(id);if(!q){toast(L('Request already handled','
     else if(t==='mayday')postMsg(id,L('Roger Mayday, say intentions','Mayday recebido, informe intenções'),null);
     else postMsg(id,L('Roger','Ciente'),null)}
   delete sbk[id];sbSave();renderStrips(true)}
+/* ---------- v2 stage 4: Airport tab - runway status + departure / arrival sequences (client side, from pilot-reported fields) ---------- */
+var occT={},stSince={};
+function nmLL(la1,lo1,la2,lo2){var cl=Math.cos((la1+la2)/2*Math.PI/180);return Math.hypot((la2-la1)*60,(lo2-lo1)*60*cl)}
+function nmSeg(lat,lon,r){var cl=Math.cos(lat*Math.PI/180),x=(lon-r[3])*60*cl,y=(lat-r[2])*60,dx=(r[6]-r[3])*60*cl,dy=(r[5]-r[2])*60,l2=dx*dx+dy*dy,t=l2?Math.max(0,Math.min(1,(x*dx+y*dy)/l2)):0;return Math.hypot(x-t*dx,y-t*dy)}
+function isNum(v){return v!==null&&v!==undefined&&v!==''&&isFinite(Number(v))}
+function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+(s%60<10?'0':'')+s%60}
+function onRunway(a,rws,apt){var ro=String(a.rwy_on||'').split('/').map(qcRwy).filter(Boolean),hit=[];
+  rws.forEach(function(r,i){var ids=[qcRwy(r[1]),qcRwy(r[4])],d=nmSeg(a.latitude,a.longitude,r);
+    if((ro.length&&(!a.rwy_apt||String(a.rwy_apt).toUpperCase()===apt)&&(ro.indexOf(ids[0])>=0||ro.indexOf(ids[1])>=0))||d<0.04)hit.push(i)});
+  return hit}
+var STG=[['T/O ROLL','DECOLANDO','ok'],['LINED UP','ALINHADO','ok'],['HOLD SHORT','AGUARDANDO','amb'],['TAXI','TÁXI',''],['GATE','PORTÃO','']];
+function renderApt(pl){var el=$('apInfo');if(!el)return;var apt=ctlApt();
+  if(!apt){el.innerHTML='';return}
+  var rws=RW.filter(function(r){return r[0]===apt});
+  if(!rws.length){el.innerHTML='<div class="empty">'+(rwState==='ready'?L('No runway data for ','Sem dados de pista de ')+esc(apt):L('Runway data loading...','Carregando pistas...'))+'</div>';return}
+  var now=Date.now(),seen={},occ=rws.map(function(){return[]}),dep=[],arr=[],ctr=APT[apt];
+  pl.forEach(function(o){var a=o.a,id=a.icao_address,gnd=a.phase&&a.phase!=='air',ft=flowTag(a);
+    if(gnd){var hit=onRunway(a,rws,apt);
+      hit.forEach(function(i){var k=i+'|'+id;if(!occT[k])occT[k]=now;seen[k]=1;occ[i].push({a:a,t:occT[k]})});
+      if(ft==='DEP'){var gs=Number(a.ground_speed)||0,best=9;rws.forEach(function(r){var d=nmSeg(a.latitude,a.longitude,r);if(d<best)best=d});
+        var s=hit.length?(gs>35?0:1):(best<0.2&&gs<8)?2:gs>3?3:4,x=stSince[id];if(!x||x.s!==s)x=stSince[id]={s:s,t:now};
+        dep.push({a:a,s:s,t:x.t,d:best})}}
+    else if(ft==='ARR'){var nm=isNum(a.arr_nm)?Number(a.arr_nm):ctr?nmLL(a.latitude,a.longitude,ctr.lat,ctr.lon):null,gs2=Number(a.ground_speed)||0;
+      var eta=isNum(a.eta_min)?Number(a.eta_min)*60:(nm!==null&&gs2>30?nm/gs2*3600:null);arr.push({a:a,nm:nm,eta:eta,rw:qcRwy(a.arrival_runway)})}});
+  Object.keys(occT).forEach(function(k){if(!seen[k])delete occT[k]});
+  Object.keys(stSince).forEach(function(k){if(!dep.some(function(d){return d.a.icao_address===k}))delete stSince[k]});
+  dep.sort(function(x,y){return x.s-y.s||(x.s>=3?x.d-y.d:x.t-y.t)});
+  arr.sort(function(x,y){return(x.eta===null?1e9:x.eta)-(y.eta===null?1e9:y.eta)||(x.nm===null?1e9:x.nm)-(y.nm===null?1e9:y.nm)});
+  var cards=rws.map(function(r,i){var ids=[qcRwy(r[1]),qcRwy(r[4])],fl=arr.filter(function(q){return q.rw&&ids.indexOf(q.rw)>=0&&q.nm!==null&&q.nm<=20}).sort(function(x,y){return x.nm-y.nm});
+    return{i:i,name:esc(r[1])+' / '+esc(r[4]),occ:occ[i],fl:fl,w:occ[i].length?0:fl.length?1:2}}).sort(function(x,y){return x.w-y.w}).slice(0,8);
+  var h='<div class="qlb">'+esc(apt)+' &middot; '+L('Runways','Pistas')+'</div>'+cards.map(function(c){
+    var chip=c.occ.length?chipH('red',L('OCCUPIED','OCUPADA')):c.fl.length?chipH('amb',L('LANDING ','POUSO ')+(c.fl[0].eta!==null?mmss(c.fl[0].eta):Math.round(c.fl[0].nm)+' nm')):chipH('ok',L('CLEAR','LIVRE'));
+    return'<div class="strip rwc'+(c.w===2?' idle':'')+'"><div class="r1"><span class="cs">'+c.name+'</span><span class="sp"></span>'+chip+'</div>'+
+      c.occ.map(function(q){return'<div class="r3"><b>'+esc(q.a.callsign||q.a.icao_address)+'</b><span class="m">'+L('on runway','na pista')+'</span><span class="sp"></span>'+ageSp(q.t)+'</div>'}).join('')+
+      c.fl.slice(0,2).map(function(q){return'<div class="r3 m"><span>'+L('Final ','Final ')+esc(q.a.callsign||q.a.icao_address)+' &middot; '+(Math.round(q.nm*10)/10)+' nm</span><span class="sp"></span><span>'+(q.eta!==null?mmss(q.eta):'--')+'</span></div>'}).join('')+'</div>'}).join('');
+  function row(n,a,chips,line,cls){return'<div class="strip st '+cls+(a.icao_address===sel?' sel':'')+'" data-id="'+esc(a.icao_address)+'"><div class="r1"><b class="seq">'+n+'</b><span class="cs">'+esc(a.callsign||a.icao_address)+'</span><span class="m">'+esc(a.airplane_model||'')+'</span><span class="sp"></span>'+chips+'</div><div class="r3 m">'+line+'</div></div>'}
+  h+='<div class="qlb">'+L('Departures','Partidas')+' ('+dep.length+')</div>'+(dep.length?dep.slice(0,12).map(function(d,i){var a=d.a,g=STG[d.s],rq=rqOf(a.icao_address),ck=a.clr&&a.clr.takeoff;
+    var chips=(rq?chipH('amb',L('REQ','PED')):'')+(d.s<=2&&ck?chipH('ok',L('CLEARED','AUTORIZADO')):'')+chipH(g[2],L(g[0],g[1]));
+    return row(i+1,a,chips,'RWY '+esc(a.departure_runway||'--')+(a.arrival_airport?' &middot; '+esc(a.arrival_airport):'')+'<span class="sp"></span>'+(d.s<=2?L('waiting ','espera ')+ageSp(d.t):''),'pg')}).join('')+(dep.length>12?'<div class="m">+'+(dep.length-12)+'</div>':''):'<div class="empty">'+L('No departures.','Sem partidas.')+'</div>');
+  h+='<div class="qlb">'+L('Arrivals','Chegadas')+' ('+arr.length+')</div>'+(arr.length?arr.slice(0,12).map(function(q,i){var a=q.a,cl=a.clr&&a.clr.land;
+    var chips=(rqOf(a.icao_address)?chipH('amb',L('REQ','PED')):'')+(cl?chipH('ok',L('CLR LDG','AUT POUSO')):'')+chipH(q.nm!==null&&q.nm<=10?'ok':'',q.nm!==null&&q.nm<=10?'FINAL':L('INBOUND','CHEGANDO'));
+    return row(i+1,a,chips,'RWY '+esc(a.arrival_runway||'--')+' &middot; '+(q.nm!==null?(Math.round(q.nm*10)/10)+' nm':'--')+' &middot; '+altStr(a.altitude_ft)+'<span class="sp"></span>'+(q.eta!==null?mmss(q.eta):'--'),'pa')}).join('')+(arr.length>12?'<div class="m">+'+(arr.length-12)+'</div>':''):'<div class="empty">'+L('No arrivals.','Sem chegadas.')+'</div>');
+  el.innerHTML=h}
 function fltOk(a){if(flt==='all')return true;if(flt==='gnd')return!!a.phase&&a.phase!=='air';if(flt==='air')return a.phase==='air';if(flt==='dep')return flowTag(a)==='DEP';if(flt==='arr')return flowTag(a)==='ARR';if(flt==='req')return!!rqOf(a.icao_address);return true}
 function towerOpen(a){var v=apOpen[a.icao_address];if(v!==undefined)return v;return isOwned(a)||String(a.callsign).replace(/^ATC_/,'')===ctlApt()}
 function chipH(c,t){return'<span class="chip'+(c?' '+c:'')+'">'+t+'</span>'}
@@ -880,7 +932,7 @@ function renderStrips(force){
   $('acPanel').innerHTML=so?acPanel(so):'<div class="empty">'+L('Select an aircraft in Traffic or on the radar.','Selecione uma aeronave em Tráfego ou no radar.')+'</div>';
   $('apList').innerHTML=tws.length?tws.map(towerStrip).join(''):'<div class="empty">'+L('No airports open.','Nenhum aeroporto aberto.')+'</div>';
   var tb=$('tbT');if(tb)tb.textContent=pl.length||'';var tr=$('tabs').querySelector('[data-tab=traffic]');if(tr)tr.classList.toggle('alert',cnt.req>0);
-  renderRq(pl);mountTowers()}
+  renderRq(pl);renderApt(pl);mountTowers()}
 
 $('strips').addEventListener('click',function(e){
   if(e.target.closest('.twmount')){twClick(e);return}
