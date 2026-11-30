@@ -164,6 +164,20 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:#34e65a}
 #tabs [data-tab=traffic]{display:none}
 #strips.t-aircraft #pAircraft,#strips.t-airport #pAirport,#strips.t-log #pLog,#strips.t-me #pMe{grid-column:3;grid-row:2;border-left:1px solid var(--faint)}
 }
+/* ===== v2 stage 2: quick commands ===== */
+#qc{margin:8px 0}
+#qc .qg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#qc .q{min-height:38px;font-size:12px;padding:3px 4px;line-height:1.15}
+.qp{border:1px solid var(--grn);padding:8px;margin-top:8px;background:#0f1a12;display:flex;flex-direction:column;gap:6px}
+.qlb{font-size:10px;letter-spacing:.8px;color:var(--dim);text-transform:uppercase}
+.qp textarea{width:100%;min-height:54px;resize:vertical;font:inherit;font-size:14px;color:#fff;background:#050607;border:2px solid #d8dde0;border-radius:2px;padding:6px 8px}
+.qp textarea:focus{outline:none;border-color:var(--grn)}
+.qp .row{display:flex;gap:6px;align-items:center}
+.qp .row input,.qp .row select{flex:1;min-width:0}
+.qp .row button{flex:0 0 auto}
+.qp .row button.send{flex:2;background:var(--gdk);color:#fff;border-color:var(--grn)}
+.mbtn{width:100%;text-align:left;margin-top:8px}
+.more{margin-top:4px}
 </style>
 </head>
 <body>
@@ -669,15 +683,92 @@ function compactStrip(o){var a=o.a,r=o.r,id=a.icao_address,asg=a.assigned_squawk
     '<div class="r2 m">'+(route||'--')+(a.airplane_model?' &middot; '+esc(a.airplane_model):'')+rw+'</div>'+
     '<div class="r3"><span>'+altStr(a.altitude_ft)+' &middot; '+Math.round(Number(a.ground_speed)||0)+' kt'+vs+' &middot; '+Math.round(r.dist)+' nm</span><span class="sp"></span>'+(asg?chipH('ok','SQ '+esc(asg)):chipH('amb',L('NO CODE','SEM CÓDIGO')))+'</div>'+
     (rq?'<div class="rqt">&rsaquo; '+esc(rq.text)+'</div>':'')+(a.handoff_to?handUi(a,false):'')+'</div>'}
+/* ---------- v2 stage 2: quick commands + phraseology preview (mirrors the server PHRASE table) ---------- */
+var qcSel={},qcP={},qcTx={},qcEd={},moreOpen=false;
+var QC=[
+ {k:'taxi',en:'Taxi',pt:'Táxi',f:'taxi',g:1,clr:'taxi'},
+ {k:'hold',en:'Hold position',pt:'Aguardar',f:'any',g:1},
+ {k:'lineup',en:'Line up & wait',pt:'Alinhar e aguardar',f:'rwy',g:1},
+ {k:'tko',en:'Cleared T/O',pt:'Decolagem OK',f:'rwy',g:1,clr:'takeoff'},
+ {k:'ldg',en:'Cleared to land',pt:'Pouso OK',f:'land',a:1,clr:'land'},
+ {k:'goar',en:'Go around',pt:'Arremeter',f:'land',a:1},
+ {k:'hl',en:'Turn left',pt:'Esquerda',f:'hdg',a:1,p:'hdg'},
+ {k:'hf',en:'Fly heading',pt:'Voar proa',f:'hdg',a:1,p:'hdg'},
+ {k:'hr',en:'Turn right',pt:'Direita',f:'hdg',a:1,p:'hdg'},
+ {k:'alt',en:'Altitude',pt:'Altitude',f:'alt',a:1,p:'alt',clr:'alt'},
+ {k:'spd',en:'Speed',pt:'Velocidade',f:'hdg',a:1,p:'spd'},
+ {k:'dir',en:'Direct',pt:'Direto',f:'hdg',a:1,p:'wpt'},
+ {k:'ils',en:'Cleared ILS',pt:'ILS',f:'ils',a:1,p:'rwy'},
+ {k:'cgnd',en:'Contact ground',pt:'Contato solo',f:'any',g:1,p:'frq',pos:'GND',say:['Contact ground','Contate o solo']},
+ {k:'ctwr',en:'Contact tower',pt:'Contato torre',f:'any',g:1,a:1,p:'frq',pos:'TWR',say:['Contact tower','Contate a torre']},
+ {k:'capp',en:'Contact approach',pt:'Contato APP',f:'any',a:1,p:'frq',pos:'APP',say:['Contact approach','Contate a aproximação']},
+ {k:'cust',en:'Custom',pt:'Livre',f:'any',g:1,a:1}];
+function qcCmd(k){return QC.filter(function(c){return c.k===k})[0]||null}
+function qcAc(id){return ac.filter(function(x){return x.icao_address===id})[0]||null}
+function qcCap(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+function qcRwy(v){var m=/^(\d{1,2})([LRC]?)$/.exec(String(v||'').toUpperCase().replace(/\s/g,''));if(!m)return'';var n=Number(m[1]);return n>=1&&n<=36?(n<10?'0':'')+n+m[2]:''}
+function qcAlt(v){var n=parseInt(String(v||'').replace(/\D/g,''),10);if(!(n>0))return 0;return n<1000?n*100:n}
+function qcAltSay(ft){return ft>=TA?'FL'+p3(Math.round(ft/100)):ft+L(' feet',' pés')}
+function qcFreq(pos){var apt=ctlApt(),t=myTowers.filter(function(x){return x.name===apt+'_'+pos})[0];return t&&t.freq?t.freq:''}
+function qcBuild(c,a,P){var rD=qcRwy(a.departure_runway),rA=qcRwy(a.arrival_runway),k=c.k;
+  if(k==='taxi')return L('Taxi to the holding point','Táxi para o ponto de espera');
+  if(k==='hold')return L('Hold position','Aguarde na posição');
+  if(k==='lineup')return rD?L('Runway '+rD+', line up and wait','Pista '+rD+', entre e aguarde'):L('Line up and wait','Entre e aguarde');
+  if(k==='tko')return qcCap(rD?L('runway '+rD+', cleared for takeoff','pista '+rD+', autorizado a decolar'):L('cleared for takeoff','autorizado a decolar'));
+  if(k==='ldg')return qcCap(rA?L('runway '+rA+', cleared to land','pista '+rA+', autorizado a pousar'):L('cleared to land','autorizado a pousar'));
+  if(k==='goar')return L('Go around','Arremeta');
+  if(k==='hl'||k==='hf'||k==='hr'){var h=p3(hdgNorm(parseInt(P.hdg,10)||360));return k==='hl'?L('Turn left heading ','Vire à esquerda proa ')+h:k==='hr'?L('Turn right heading ','Vire à direita proa ')+h:L('Fly heading ','Voe proa ')+h}
+  if(k==='alt'){var ft=qcAlt(P.alt);if(!ft)return'';var cur=Number(a.altitude_ft)||0;return Math.abs(ft-cur)<200?L('Maintain ','Mantenha ')+qcAltSay(ft):(ft>cur?L('Climb to ','Suba para '):L('Descend to ','Desça para '))+qcAltSay(ft)}
+  if(k==='spd'){var n=parseInt(P.spd,10);return n>0?L('Speed '+n+' knots','Velocidade '+n+' nós'):''}
+  if(k==='dir'){var w=String(P.wpt||'').trim().toUpperCase();return w?L('Proceed direct ','Prossiga direto ')+w:''}
+  if(k==='ils'){var r=String(P.rwy||'').trim();return r?L('Cleared ILS approach runway ','Autorizado aproximação ILS pista ')+r+L(', report established',', informe estabelecido'):''}
+  if(c.say){var f=String(P.frq||'').trim();return L(c.say[0],c.say[1])+(f?' '+f:'')}
+  return String(P.txt||'')}
+function qcText(id,c,a){return qcEd[id]?(qcTx[id]||''):qcBuild(c,a,qcP[id]||{})}
+function qcPick(id,k){var a=qcAc(id);if(!a)return;if(qcSel[id]===k){qcSel[id]=null;renderStrips(true);return}
+  var c=qcCmd(k),P={};
+  if(c.p==='hdg')P.hdg=hdgVal(a);
+  if(c.p==='rwy'){var rw=aptRwys(ctlApt()),ra=qcRwy(a.arrival_runway);P.rwy=rw.indexOf(ra)>=0?ra:(rw[0]||ra||'')}
+  if(c.p==='frq')P.frq=qcFreq(c.pos);
+  qcSel[id]=k;qcP[id]=P;qcEd[id]=false;qcTx[id]='';renderStrips(true)}
+function qcRefresh(id){var c=qcCmd(qcSel[id]),a=qcAc(id),el=$('qcp');if(c&&a&&el&&!qcEd[id])el.value=qcBuild(c,a,qcP[id]||{})}
+function qcStep(id,d){var P=qcP[id]||(qcP[id]={});P.hdg=p3(hdgNorm((parseInt(P.hdg,10)||360)+d));var v=$('qcv');if(v)v.value=P.hdg;qcRefresh(id)}
+function qcBar(a){var id=a.icao_address,ph=a.phase,sk=qcSel[id],c=sk?qcCmd(sk):null,P=qcP[id]||{};
+  var cmds=QC.filter(function(q){return(q.f==='any'||can(q.f))&&(!ph||(ph==='air'?q.a:q.g))});
+  if(!cmds.length)return'';
+  var h='<div id="qc"><div class="qg">'+cmds.map(function(q){return'<button data-act="qc" data-q="'+q.k+'" class="q'+(sk===q.k?' on':'')+'">'+L(q.en,q.pt)+'</button>'}).join('')+'</div>';
+  if(c&&cmds.indexOf(c)>=0){var par='';
+    if(c.p==='hdg')par='<div class="row"><button data-act="qcstep" data-d="-10">-10</button><button data-act="qcstep" data-d="-5">-5</button><input id="qcv" inputmode="numeric" maxlength="3" value="'+esc(P.hdg||'')+'"><button data-act="qcstep" data-d="5">+5</button><button data-act="qcstep" data-d="10">+10</button></div>';
+    else if(c.p==='alt')par='<div class="row"><input id="qcv" inputmode="numeric" maxlength="5" placeholder="'+L('ALT (100 = FL100, 5000 = ft)','ALT (100 = FL100, 5000 = ft)')+'" value="'+esc(P.alt||'')+'"></div>';
+    else if(c.p==='spd')par='<div class="row"><input id="qcv" inputmode="numeric" maxlength="3" placeholder="kt" value="'+esc(P.spd||'')+'"></div>';
+    else if(c.p==='wpt')par='<div class="row"><input id="qcv" list="qcdl" maxlength="6" autocapitalize="characters" placeholder="Waypoint" value="'+esc(P.wpt||'')+'"><datalist id="qcdl">'+routeFixes(id).map(function(n){return'<option value="'+esc(n)+'">'}).join('')+'</datalist></div>';
+    else if(c.p==='rwy'){var rw=aptRwys(ctlApt());par=rw.length?'<div class="row"><select id="qcv">'+rw.map(function(r){return'<option'+(r===P.rwy?' selected':'')+'>'+esc(r)+'</option>'}).join('')+'</select></div>':'<div class="row"><input id="qcv" maxlength="3" placeholder="'+L('Runway','Pista')+'" value="'+esc(P.rwy||'')+'"></div>'}
+    else if(c.p==='frq')par='<div class="row"><input id="qcv" inputmode="decimal" maxlength="7" placeholder="'+L('Frequency (optional)','Frequência (opcional)')+'" value="'+esc(P.frq||'')+'"></div>';
+    h+='<div class="qp"><div class="qlb">'+L('Preview - edit before sending','Prévia - edite antes de enviar')+'</div>'+par+
+      '<textarea id="qcp" rows="2" maxlength="300" placeholder="'+L('Message to pilot','Mensagem ao piloto')+'">'+esc(qcText(id,c,a))+'</textarea>'+
+      (c.k==='taxi'&&!qcEd[id]?'<div class="m">'+L('The taxi route is added automatically when available.','A rota de táxi é adicionada automaticamente quando disponível.')+'</div>':'')+
+      '<div class="row"><button data-act="qcx">'+L('Cancel','Cancelar')+'</button><button data-act="qcsend" class="send">'+L('Send','Enviar')+(c.clr?' + '+L('clearance','autorização'):'')+'</button></div></div>'}
+  return h+'</div>'}
+function qcSend(id){var a=qcAc(id),c=qcCmd(qcSel[id]);if(!a||!c)return;var el=$('qcp'),t=((el?el.value:qcText(id,c,a))||'').trim(),P=qcP[id]||{};
+  if(!t){toast(L('Fill in the command first','Preencha o comando primeiro'));return}
+  if(c.clr){var edited=!!qcEd[id];
+    if(c.clr==='alt'&&!qcAlt(P.alt)){toast(L('Type an altitude (100 = FL100, 5000 = ft)','Digite uma altitude (100 = FL100, 5000 = ft)'));return}
+    clrSend(id,c.clr,true,c.clr==='alt'?String(P.alt):null,!edited);
+    if(edited)postMsg(id,t,null)}
+  else postMsg(id,t,null);
+  qcSel[id]=null;qcEd[id]=false;qcTx[id]='';renderStrips(true)}
+$('strips').addEventListener('input',function(e){var t=e.target,id=sel;if(!id||(t.id!=='qcv'&&t.id!=='qcp'))return;
+  if(t.id==='qcp'){qcTx[id]=t.value;qcEd[id]=true;return}
+  var c=qcCmd(qcSel[id]);if(!c||!c.p)return;var P=qcP[id]||(qcP[id]={});P[c.p]=c.p==='wpt'?t.value.toUpperCase():t.value;qcRefresh(id)});
 function acPanel(o){var a=o.a,r=o.r,id=a.icao_address,asg=a.assigned_squawk||null;
   var st=asg?'<span class="ok">SQ '+esc(asg)+'</span>':'<span class="warn">'+L('NO CODE &ndash; assign one','SEM CÓDIGO &ndash; atribua um')+'</span>';
   var route=[a.departure_airport,a.arrival_airport].filter(Boolean).map(esc).join(' &rarr; ')+(a.has_route?' <span class="ok" title="SimBrief route">&#9670; SimBrief</span>':'');
   var nxt=a.has_route?navText(a):'';
   var cruise=a.cruise_altitude||a.cruise_altitude_ft||a.cruise_alt||'';
-    var ctl='<div class="ctl"><input id="sqin" inputmode="numeric" maxlength="4" placeholder="'+(asg||'0000')+'" value="'+esc(asg||'')+'">'+
-      '<button data-act="set">'+L('Assign','Atribuir')+'</button><button data-act="auto">Auto</button><button data-act="clear">'+L('Clear','Limpar')+'</button></div>'+
-      '<div class="ctl"><button class="ptt'+(voiceOn&&a.voice!==false?'':' off')+'" id="ptt" data-icao="'+esc(id)+'" data-cs="'+esc(a.callsign||id)+'" data-voice="'+(a.voice===false?'0':'1')+'">'+(a.voice===false?L('Pilot voice off','Voz do piloto desligada'):L('Hold to talk','Segure para falar'))+'</button></div>'+
-      clrCtl(a)+
+    var pttRow='<div class="ctl"><button class="ptt'+(voiceOn&&a.voice!==false?'':' off')+'" id="ptt" data-icao="'+esc(id)+'" data-cs="'+esc(a.callsign||id)+'" data-voice="'+(a.voice===false?'0':'1')+'">'+(a.voice===false?L('Pilot voice off','Voz do piloto desligada'):L('Hold to talk','Segure para falar'))+'</button></div>';
+    var sqRow='<div class="ctl"><input id="sqin" inputmode="numeric" maxlength="4" placeholder="'+(asg||'0000')+'" value="'+esc(asg||'')+'">'+
+      '<button data-act="set">'+L('Assign','Atribuir')+'</button><button data-act="auto">Auto</button><button data-act="clear">'+L('Clear','Limpar')+'</button></div>';
+    var ctl=clrCtl(a)+
       (a.phase==='air'||!can('taxi')?'':'<div class="ctl">'+(txMode===id?(txPrev&&txPrev.id===id?'<button data-act="txsend">'+L('Send route','Enviar rota')+'</button>':'<span class="m">'+L('Click the destination on the radar','Clique no destino no radar')+'</span>')+'<button data-act="txcancel">'+L('Cancel','Cancelar')+'</button>':'<button data-act="txr">'+L('Taxi route','Rota de táxi')+'</button>'+(a.has_taxi?'<button data-act="txclr">'+L('Clear route','Limpar rota')+'</button>':''))+'</div>')+
       (can('hdg')?'<div class="ctl hdg"><button data-act="hdgs" data-d="-5">&lsaquo;5</button><input id="hdgin" inputmode="numeric" maxlength="3" value="'+hdgVal(a)+'"><button data-act="hdgs" data-d="5">5&rsaquo;</button></div>':'')+
       (can('hdg')?'<div class="ctl hdg"><button data-act="hdgsend" data-t="L">&larr; '+L('Left','Esq.')+'</button><button data-act="hdgsend" data-t="F">'+L('Fly HDG','Voar HDG')+'</button><button data-act="hdgsend" data-t="R">'+L('Right','Dir.')+' &rarr;</button></div>':'')+
@@ -691,15 +782,15 @@ function acPanel(o){var a=o.a,r=o.r,id=a.icao_address,asg=a.assigned_squawk||nul
   var tele='<div class="tele">'+cell('ALT',altStr(a.altitude_ft))+cell('GS',Math.round(Number(a.ground_speed)||0)+' kt')+cell('HDG',p3(hd)+'&deg;'+(a.heading_mag==null?'T':''))+cell('V/S',vsStr(a.vertical_speed_ft_min))+cell('DIST',Math.round(r.dist)+' nm')+cell('FREQ',a.freq?esc(a.freq):'--')+'</div>';
   return'<div class="strip acp sel'+(a.emergency?' emerg':'')+'" data-id="'+esc(id)+'">'+
     '<div class="ah"><span class="cs">'+esc(a.callsign||id)+(a.nick?' <span class="m">'+esc(a.nick)+'</span>':'')+'<span class="m">'+BAR(a.stripes)+STR(a.stars)+'</span>'+(a.emergency?'<span class="mayday">MAYDAY</span>':'')+(a.no_clnc?'<span class="noc'+(a.clnc?' nc-'+a.clnc:'')+'">'+nocText(a.clnc)+'</span>':'')+'</span><button data-act="desel" class="x" aria-label="Close">&times;</button></div>'+
-    tele+
+    tele+pttRow+sqRow+qcBar(a)+
     (a.airplane_model||a.departure_runway||a.arrival_runway?'<div class="m">'+(a.airplane_model?esc(a.airplane_model):'')+((a.departure_runway||a.arrival_runway)?(a.airplane_model?' &middot; ':'')+'RWY '+esc(a.departure_runway||'--')+' &rarr; '+esc(a.arrival_runway||'--'):'')+' &middot; <b class="pt">'+phaseTag(a)+'</b>'+(flowTag(a)?' <b class="pt">'+flowTag(a)+'</b>':'')+' &middot; '+esc(ctrlOf(a))+'</div>':'')+
     (route||cruise?'<div class="route">'+route+(cruise?' &middot; '+L('cruise ','cruzeiro ')+esc(cruise):'')+'</div>':'')+
     (nxt?'<div class="m">'+nxt+'</div>':'')+(a.flightplan_route?'<div class="m">'+esc(a.flightplan_route)+'</div>':'')+
-    '<div>'+st+'</div>'+clrLine(a)+ho+ml+ctl+'</div>'}
+    '<div>'+st+'</div>'+clrLine(a)+ho+ml+'<button data-act="more" class="mbtn">'+L('Manual controls','Controles manuais')+(moreOpen?' \u25BE':' \u25B8')+'</button><div class="more"'+(moreOpen?'':' style="display:none"')+'>'+ctl+'</div></div>'}
 function towerStrip(o){var a=o.a,r=o.r,id=a.icao_address,nm=String(a.callsign).replace(/^ATC_/,''),open=towerOpen(a);
   return'<div class="strip twr'+(isDim(a)?' dim':'')+'" data-id="'+esc(id)+'"><div class="h"><span class="cs">'+esc(a.callsign||id)+'<span class="m">'+BAR(a.owner_stripes)+STR(a.owner_stars)+'</span> '+(open?'&#9660;':'&#9654;')+'</span><span class="m">'+Math.round(r.dist)+' nm / '+p3(r.brg)+'&deg;</span></div>'+(open?'<div class="twmount" data-mount="'+esc(nm)+'"></div>':'')+'</div>'}
 function renderStrips(force){
-  var f=document.activeElement;if(!force&&(pttBusy||f&&(f.id==='sqin'||f.id==='msgin'||f.id==='altin'||f.id==='hdgin'||f.id==='dirin'||f.id==='ilssel'||f.id==='urg'||f.id==='hoto'||f.closest&&f.closest('.twmount'))))return;
+  var f=document.activeElement;if(!force&&(pttBusy||f&&(f.id==='sqin'||f.id==='msgin'||f.id==='altin'||f.id==='hdgin'||f.id==='dirin'||f.id==='ilssel'||f.id==='urg'||f.id==='hoto'||f.closest&&(f.closest('.twmount')||f.closest('#qc')&&/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)))))return;
   var all=ac.map(function(a){return{a:a,r:rel(a)}});
   var tws=all.filter(function(o){return isTwr(o.a)}).sort(function(x,y){return x.r.dist-y.r.dist}),pl=all.filter(function(o){return!isTwr(o.a)});
   var sa=null;ac.forEach(function(a){if(a.icao_address===sel)sa=a});if(sa&&isTwr(sa)&&apOpen[sel]===undefined)apOpen[sel]=true;
@@ -721,6 +812,7 @@ $('strips').addEventListener('click',function(e){
   var fb=e.target.closest('[data-flt]');if(fb){flt=fb.getAttribute('data-flt');renderStrips(true);return}
   var btn=e.target.closest('button'),strip=e.target.closest('.strip');if(!strip)return;var id=strip.getAttribute('data-id');
   if(btn){var act=btn.getAttribute('data-act'),v=($('sqin')||{}).value||'';
+    if(act==='qc'){qcPick(id,btn.getAttribute('data-q'));return}if(act==='qcsend'){qcSend(id);return}if(act==='qcx'){qcSel[id]=null;renderStrips(true);return}if(act==='qcstep'){qcStep(id,Number(btn.getAttribute('data-d')));return}if(act==='more'){moreOpen=!moreOpen;renderStrips(true);return}
     if(act==='desel'){sel=null;txMode='';txPrev=null;renderStrips(true);draw();showTab('traffic');return}
     if(act==='set'){if(!/^[0-7]{4}$/.test(v)){toast(L('4 digits, each 0-7','4 dígitos, cada um 0-7'));return}assign(id,v)}
     else if(act==='lineup')lineUp(id);else if(act==='vplay')playClip(btn.getAttribute('data-clip'));else if(act==='txr'){txMode=id;txPrev=null;renderStrips(true);draw()}else if(act==='txcancel'){txMode='';txPrev=null;renderStrips(true);draw()}else if(act==='txsend')txSend(id);else if(act==='txclr')txClear(id);else if(act==='msg')sendMsg(id);else if(act==='clr'){var ca=ac.filter(function(x){return x.icao_address===id})[0];clrSend(id,btn.getAttribute('data-t'),!(ca&&ca.clr&&ca.clr[btn.getAttribute('data-t')]))}else if(act==='altset'){var av=($('altin')||{}).value||'';if(!av){toast(L('Type an altitude (100 = FL100, 5000 = ft)','Digite uma altitude (100 = FL100, 5000 = ft)'));return}clrSend(id,'alt',true,av)}else if(act==='altclr')clrSend(id,'alt',false);else if(act==='toutopen')toutOpen(id);else if(act==='hdgs')hdgStep(id,Number(btn.getAttribute('data-d')));else if(act==='hdgsend')hdgSend(id,btn.getAttribute('data-t'));else if(act==='hosend')handoffSend(id);else if(act==='hoacc')handoffReply(id,true);else if(act==='hodec')handoffReply(id,false);else if(act==='dirto')dirSend(id);else if(act==='ils')ilsSend(id);else if(act==='auto')assign(id,'');else if(act==='clear')clearSq(id);return}
@@ -802,7 +894,7 @@ function toutSend(id){var body={icao_address:id,holder:holder,freq:talkFreq(),mi
    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j,s:r.status}})})
    .then(function(o){toast(o.ok?L('Timeout sent','Timeout aplicado')+' ('+o.j.minutes+' min)':(o.j.error==='not_tuned'||o.j.error==='outside_airspace')?NOTTUNED(o.j):o.j.error==='division_required'?L('Claim a role first','Assuma uma função primeiro'):o.j.error==='atc_credential'?L('ATC credential needed','Credencial ATC necessária'):o.j.error==='no_violation'?L('Pilot has no recent action without clearance','Piloto sem ação recente sem autorização'):L('Error: ','Erro: ')+(o.j.error||o.s));poll(true)})
    .catch(function(){toast(L('Network error','Erro de rede'))})}
-function clrSend(id,t,on,alt){var body={icao_address:id,type:t,on:on,holder:holder,freq:talkFreq(),msg:autoMsg};if(alt)body.altitude=alt;
+function clrSend(id,t,on,alt,m){var body={icao_address:id,type:t,on:on,holder:holder,freq:talkFreq(),msg:(m===undefined?autoMsg:m)};if(alt)body.altitude=alt;
   api('/api/atc/clearance',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j,s:r.status}})})
    .then(function(o){if(o.ok)logEv('\u2192 '+csOf(id)+': '+L('clearance ','autorização ')+t+(on===false?' off':''),'out');toast(o.ok?L('Clearance updated','Autorização atualizada'):(o.j.error==='not_tuned'||o.j.error==='outside_airspace')?NOTTUNED(o.j):o.j.error==='division_required'?L('Claim a role first','Assuma uma função primeiro'):o.j.error==='bad_altitude'?L('Altitude: 100 = FL100, 5000 = ft','Altitude: 100 = FL100, 5000 = ft'):L('Error: ','Erro: ')+(o.j.error||o.s));poll(true)})
