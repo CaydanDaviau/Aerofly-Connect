@@ -106,6 +106,10 @@ stT1.vac.at -= 26000; tx = await texts({ ground_speed: 5 });
 T("repeat with please", tx.some(t => /^(Please vacate|Por favor, livre a pista)/.test(t)));
 stT1.vac.at -= 26000; tx = await texts({ ground_speed: 3 });
 T("then: I need you to clear the runway now", tx.some(t => /^(I need you to clear the runway now|Preciso que você livre a pista agora)/.test(t)));
+{ const hp = { phase: "runway", rwy_apt: "SBBR", latitude: N.R1.lat, longitude: N.R1.lon + .0005, heading_true: 90, ground_speed: 15 }, h1 = hub.exitHint(hp);
+  T("exit list for the controller: nearest first, with taxiway and side", Array.isArray(h1.exits) && h1.exits.length >= 1 && h1.exits.every((x, i, A) => /^[LR]$/.test(x.side) && Number.isFinite(x.lat) && (i === 0 || A[i - 1].d <= x.d)));
+  T("first exit hint matches", h1.exit && /^[LR]$/.test(h1.exit.side) && h1.exits.some(x => x.twy === h1.exit.twy));
+  T("no exits when not on a runway", Object.keys(hub.exitHint({ ...hp, phase: "ground" })).length === 0); }
 T("route still withheld", !tx.some(t => /portão|gate/i.test(t)));
 r = await pos("t1", { latitude: N.A2.lat, longitude: N.A2.lon, phase: "ground", ground_speed: 10, rwy_on: "", on_rwy: false });
 await new Promise(r => setTimeout(r, 120));

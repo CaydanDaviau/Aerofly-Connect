@@ -376,19 +376,23 @@ export function startFor(g, lat, lon, hdg, gs, maxM = 500) {
   }
   return best;
 }
-// Aircraft rolling out on a runway: the route must start at a taxiway exit AHEAD of it (never an exit behind), and the runway itself may only be followed in the direction of travel.
-// Returns {node, rname} (node = first exit far enough ahead to brake for) or null when the aircraft is not on a runway / has no usable heading.
-export function exitAhead(g, lat, lon, hdg, gs) {
-  if (!(gs >= 3) || !Number.isFinite(hdg)) return null;
+// name of the runway edge within 50 m of the point (null = not on a runway)
+function runwayUnder(g, lat, lon) {
   const k = Math.cos(lat * Math.PI / 180) * 111320, px = lon * k, py = lat * 110540;
-  let rname = null;
   for (const e of g.edges) {
     if (e.kind !== "rwy") continue;
     const a = g.nodes.get(e.a), b = g.nodes.get(e.b); if (!a || !b) continue;
     const ax = a.lon * k, ay = a.lat * 110540, bx = b.lon * k, by = b.lat * 110540, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
     const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
-    if (Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) <= 50) { rname = e.name; break; }
+    if (Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) <= 50) return e.name;
   }
+  return null;
+}
+// Aircraft rolling out on a runway: the route must start at a taxiway exit AHEAD of it (never an exit behind), and the runway itself may only be followed in the direction of travel.
+// Returns {node, rname} (node = first exit far enough ahead to brake for) or null when the aircraft is not on a runway / has no usable heading.
+export function exitAhead(g, lat, lon, hdg, gs) {
+  if (!(gs >= 3) || !Number.isFinite(hdg)) return null;
+  const rname = runwayUnder(g, lat, lon);
   if (rname === null) return null;
   const v = gs * 0.514, need = v * v / 4 + 30;   // ~2 m/s2 braking + margin
   let best = null, bd = Infinity, far = null, fd = -1;
@@ -402,23 +406,41 @@ export function exitAhead(g, lat, lon, hdg, gs) {
   const node = best || far;
   return node ? { node, rname } : null;
 }
-// extra cost: the aircraft's own runway may not be followed against the heading (applies to every edge of it, from any node)
-// exitAhead + the taxiway that leaves the runway there and its side relative to the aircraft's heading: { node, rname, twy, side: "L"|"R" } (twy "" when unnamed)
-export function exitInfo(g, lat, lon, hdg, gs) {
-  const ex = exitAhead(g, lat, lon, hdg, gs); if (!ex) return null;
-  const n = ex.node, k = Math.cos(n.lat * Math.PI / 180);
+// the taxiway leaving the runway at exit node n: { twy, side: "L"|"R" (relative to hdg), o (first node off the runway) }; named taxiways first, then the shallowest angle (high-speed exits)
+function exitTaxiway(g, n, hdg) {
+  const k = Math.cos(n.lat * Math.PI / 180);
   let best = null, ba = 1e9;
   for (const i of n.adj) {
     const e = g.edges[i]; if (e.kind === "rwy") continue;
     const o = g.nodes.get(e.a === n.id ? e.b : e.a); if (!o) continue;
-    const a = angDiff(bearing(n.lat, n.lon, o.lat, o.lon), hdg) + (e.name ? 0 : 200);   // named taxiways first, then the shallowest angle (high-speed exits)
+    const a = angDiff(bearing(n.lat, n.lon, o.lat, o.lon), hdg) + (e.name ? 0 : 200);
     if (a < ba) { ba = a; best = { e, o }; }
   }
   if (!best) return null;
   const hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180), vx = (best.o.lon - n.lon) * k, vy = best.o.lat - n.lat;
-  return { node: n, rname: ex.rname, twy: best.e.name || "", side: hx * vy - hy * vx > 0 ? "L" : "R" };
+  return { twy: best.e.name || "", side: hx * vy - hy * vx > 0 ? "L" : "R", o: best.o };
 }
-
+// exitAhead + the taxiway that leaves the runway there and its side relative to the aircraft's heading: { node, rname, twy, side: "L"|"R" } (twy "" when unnamed)
+export function exitInfo(g, lat, lon, hdg, gs) {
+  const ex = exitAhead(g, lat, lon, hdg, gs); if (!ex) return null;
+  const t = exitTaxiway(g, ex.node, hdg); if (!t) return null;
+  return { node: ex.node, rname: ex.rname, twy: t.twy, side: t.side };
+}
+// every exit ahead on the runway the aircraft is on (nearest first, up to max): { twy, side, lat, lon (first point off the runway), d (m), ok (far enough to brake for) }
+export function exitsAhead(g, lat, lon, hdg, gs, max = 8) {
+  if (!Number.isFinite(hdg)) return [];
+  const rname = runwayUnder(g, lat, lon); if (rname === null) return [];
+  const v = (gs || 0) * 0.514, need = v * v / 4 + 30, out = [];
+  for (const n of g.nodes.values()) {
+    if (!n.adj.some(i => g.edges[i].kind === "rwy" && g.edges[i].name === rname) || !n.adj.some(i => g.edges[i].kind !== "rwy")) continue;
+    const d = dist(lat, lon, n.lat, n.lon);
+    if (d > 3000 || angDiff(bearing(lat, lon, n.lat, n.lon), hdg) > 60) continue;
+    const t = exitTaxiway(g, n, hdg); if (!t) continue;
+    out.push({ twy: t.twy, side: t.side, lat: t.o.lat, lon: t.o.lon, d: Math.round(d), ok: d >= need });
+  }
+  return out.sort((a, b) => a.d - b.d).slice(0, max);
+}
+// extra cost: the aircraft's own runway may not be followed against the heading (applies to every edge of it, from any node)
 export function noBackRunway(g, rname, hdg, extra) {
   return (e, fromId) => {
     let x = extra ? extra(e, fromId) : 0;

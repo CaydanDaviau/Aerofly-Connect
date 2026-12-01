@@ -3,7 +3,7 @@ import { distSeg, runwayEnds } from "./taxi.js";
 import { groundFor } from "./botground.js";
 import { hear as botHear, mkBot, advance as botAdvance, posOf as botPos, planOf as botPlan, statusOf as botStatus, MAX_BOTS, perf as botPerf } from "./bots.js";
 import BOTS_HTML from "./aibots.js";
-import { fetchGraph, diag as taxiDiag, nearest, startFor, noUturn, exitAhead, exitInfo, noBackRunway, holdNode, holdNodes, pickHold, route as taxiRoute, legs as taxiLegs, spokenName, dist as gDist } from "./taxi.js";
+import { fetchGraph, diag as taxiDiag, nearest, startFor, noUturn, exitAhead, exitInfo, exitsAhead, noBackRunway, holdNode, holdNodes, pickHold, route as taxiRoute, legs as taxiLegs, spokenName, dist as gDist } from "./taxi.js";
 // Community backend for the Abflug Android client (v1.5.0) on Cloudflare Workers.
 // All state lives in one Durable Object (in memory, TTL-based).
 import ATC_HTML from "./atc.js";
@@ -959,9 +959,11 @@ export class Hub {
   // Another recent client standing on that runway (either end ident) at that airport.
   // rolling out on a runway: the exit ahead for the controller's "vacate" command ({ exit: { twy, side } }); needs the taxi graph already loaded
   exitHint(pos) {
-    if (pos.phase !== "runway" || !(Number(pos.ground_speed) >= 3)) return {};
-    const gv = this.gfx.get(up(pos.rwy_apt)), e = gv && gv.g ? exitInfo(gv.g, pos.latitude, pos.longitude, Number(pos.heading_true), Number(pos.ground_speed)) : null;
-    return e ? { exit: { twy: e.twy, side: e.side } } : {};
+    if (pos.phase !== "runway") return {};
+    const apt = up(pos.rwy_apt), gv = this.gfx.get(apt), hdg = Number(pos.heading_true), gs = Number(pos.ground_speed) || 0;
+    if (!gv || !gv.g) { if (/^[A-Z]{4}$/.test(apt) && !gv) this.graphFor(apt, pos.latitude, pos.longitude).catch(() => {}); return {}; }
+    const e = gs >= 3 ? exitInfo(gv.g, pos.latitude, pos.longitude, hdg, gs) : null, xs = exitsAhead(gv.g, pos.latitude, pos.longitude, hdg, gs, 6);
+    return { ...(e ? { exit: { twy: e.twy, side: e.side } } : {}), ...(xs.length ? { exits: xs } : {}) };
   }
   // After landing (auto-ATC): "vacate left/right via <taxiway>" from the exit ahead; a new one when the aircraft passes it;
   // "please" / "I need you to clear the runway now" when it stays on the runway; the taxi route only once it is clear of the runway.
