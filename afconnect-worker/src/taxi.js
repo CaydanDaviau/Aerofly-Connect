@@ -403,6 +403,22 @@ export function exitAhead(g, lat, lon, hdg, gs) {
   return node ? { node, rname } : null;
 }
 // extra cost: the aircraft's own runway may not be followed against the heading (applies to every edge of it, from any node)
+// exitAhead + the taxiway that leaves the runway there and its side relative to the aircraft's heading: { node, rname, twy, side: "L"|"R" } (twy "" when unnamed)
+export function exitInfo(g, lat, lon, hdg, gs) {
+  const ex = exitAhead(g, lat, lon, hdg, gs); if (!ex) return null;
+  const n = ex.node, k = Math.cos(n.lat * Math.PI / 180);
+  let best = null, ba = 1e9;
+  for (const i of n.adj) {
+    const e = g.edges[i]; if (e.kind === "rwy") continue;
+    const o = g.nodes.get(e.a === n.id ? e.b : e.a); if (!o) continue;
+    const a = angDiff(bearing(n.lat, n.lon, o.lat, o.lon), hdg) + (e.name ? 0 : 200);   // named taxiways first, then the shallowest angle (high-speed exits)
+    if (a < ba) { ba = a; best = { e, o }; }
+  }
+  if (!best) return null;
+  const hx = Math.sin(hdg * Math.PI / 180), hy = Math.cos(hdg * Math.PI / 180), vx = (best.o.lon - n.lon) * k, vy = best.o.lat - n.lat;
+  return { node: n, rname: ex.rname, twy: best.e.name || "", side: hx * vy - hy * vx > 0 ? "L" : "R" };
+}
+
 export function noBackRunway(g, rname, hdg, extra) {
   return (e, fromId) => {
     let x = extra ? extra(e, fromId) : 0;

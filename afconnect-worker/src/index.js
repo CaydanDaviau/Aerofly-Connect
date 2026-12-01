@@ -3,7 +3,7 @@ import { distSeg, runwayEnds } from "./taxi.js";
 import { groundFor } from "./botground.js";
 import { hear as botHear, mkBot, advance as botAdvance, posOf as botPos, planOf as botPlan, statusOf as botStatus, MAX_BOTS, perf as botPerf } from "./bots.js";
 import BOTS_HTML from "./aibots.js";
-import { fetchGraph, diag as taxiDiag, nearest, startFor, noUturn, exitAhead, noBackRunway, holdNode, holdNodes, pickHold, route as taxiRoute, legs as taxiLegs, spokenName, dist as gDist } from "./taxi.js";
+import { fetchGraph, diag as taxiDiag, nearest, startFor, noUturn, exitAhead, exitInfo, noBackRunway, holdNode, holdNodes, pickHold, route as taxiRoute, legs as taxiLegs, spokenName, dist as gDist } from "./taxi.js";
 // Community backend for the Abflug Android client (v1.5.0) on Cloudflare Workers.
 // All state lives in one Durable Object (in memory, TTL-based).
 import ATC_HTML from "./atc.js";
@@ -268,6 +268,9 @@ const PHRASE = {
     vTaxi: "Hold position, you are not cleared to taxi",
     vRunway: r => `Hold position, you are on ${r ? "runway " + r : "the runway"} without clearance, vacate`,
     vLand: r => `Landing without clearance${r ? " on runway " + r : ""}, vacate the runway`,
+    vacate: (side, twy, n) => n >= 3 ? "I need you to clear the runway now" : (n === 2 ? "Please vacate" : "Vacate") + (side ? " " + { L: "left", R: "right" }[side] : " the runway") + (twy ? " via " + twy : ""),
+    crossR: r => r ? `Cross runway ${r}` : "Cross the runway",
+    cleared: "Cleared",
   },
   pt: {
     clearance: (dest, r, sq, init, q, sid) => `Partida autorizada, autorizado${dest ? " para " + dest : ""}${sid ? " via " + sid : ""}, rota do plano de voo${r ? ", pista de saída " + r : ""}${init ? ", subida inicial " + init : ""}, código ${sq}${q ? ", QNH " + q : ""}`,
@@ -307,6 +310,9 @@ const PHRASE = {
     vTaxi: "Aguarde na posição, você não está autorizado a taxiar",
     vRunway: r => `Aguarde na posição, você está ${r ? "na pista " + r : "na pista"} sem autorização, desocupe`,
     vLand: r => `Pouso sem autorização${r ? " na pista " + r : ""}, desocupe a pista`,
+    vacate: (side, twy, n) => n >= 3 ? "Preciso que você livre a pista agora" : (n === 2 ? "Por favor, livre a pista" : "Livre a pista") + (side ? " à " + { L: "esquerda", R: "direita" }[side] : "") + (twy ? " via " + twy : ""),
+    crossR: r => r ? `Cruze a pista ${r}` : "Cruze a pista",
+    cleared: "Autorizado",
   },
 };
 const REQ_LABEL = { clearance: "clearance", pushback: "pushback", taxi: "taxi", takeoff: "takeoff", land: "landing", climb: "climb", descent: "descent" };
@@ -331,7 +337,7 @@ const cleanRunway = v => {
 const oppRunway = r => { const m = /^(\d\d)([LRC]?)$/.exec(r); if (!m) return r; const n = ((Number(m[1]) + 17) % 36) + 1; return String(n).padStart(2, "0") + ({ L: "R", R: "L", C: "C", "": "" })[m[2]]; };
 const spokenRwy = r => String(r || "").replace(/^(\d)(?=\D|$)/, "0$1");
 const rwyKey = (apt, r) => (apt || "?") + "/" + [r, oppRunway(r)].sort()[0];
-const CLR_MS = { taxi: 30 * 60_000, takeoff: 10 * 60_000, land: 15 * 60_000 };   // how long a clearance given by a controller stays valid
+const CLR_MS = { cross: 5 * 60_000, taxi: 30 * 60_000, takeoff: 10 * 60_000, land: 15 * 60_000 };   // how long a clearance given by a controller stays valid
 const GRACE_MS = 20_000, VIOL_SHOW_MS = 30_000, VIOL_RENEW_MS = 20_000, MAX_VIOL = 100;
 const PUSH_MS = 3000;
 const VOICE_TTL_MS = 5 * 60 * 1000, VOICE_MAX_CLIPS = 120, VOICE_MAX_B64 = 250_000, VOICE_LISTEN_MS = 60_000;
@@ -951,6 +957,56 @@ export class Hub {
   }
 
   // Another recent client standing on that runway (either end ident) at that airport.
+  // rolling out on a runway: the exit ahead for the controller's "vacate" command ({ exit: { twy, side } }); needs the taxi graph already loaded
+  exitHint(pos) {
+    if (pos.phase !== "runway" || !(Number(pos.ground_speed) >= 3)) return {};
+    const gv = this.gfx.get(up(pos.rwy_apt)), e = gv && gv.g ? exitInfo(gv.g, pos.latitude, pos.longitude, Number(pos.heading_true), Number(pos.ground_speed)) : null;
+    return e ? { exit: { twy: e.twy, side: e.side } } : {};
+  }
+  // After landing (auto-ATC): "vacate left/right via <taxiway>" from the exit ahead; a new one when the aircraft passes it;
+  // "please" / "I need you to clear the runway now" when it stays on the runway; the taxi route only once it is clear of the runway.
+  vacateStep(key, c, st, p, cur, gs, now, ph) {
+    const apt = st.rollout, v = st.vac || (st.vac = { n: 0, at: 0, ex: null });
+    if (!(cur === "runway" || p.on_rwy === true)) {   // clear of the runway: the route to the gate
+      if (gs >= 35 || now - st.landedAt <= 6000) return;
+      st.rollout = null; st.vac = null;
+      this.groundRoute(key, c, "gate", apt, "", 25_000).then(r => { this.addMsg(c, r ? r.text : ph.gTaxiGate("", ""), "auto", {}); }, () => {});
+      return;
+    }
+    if (gs > 60 || now - st.landedAt < 3000 || now - v.at < 6000) return;
+    const gv = this.gfx.get(apt), g = gv && gv.g;
+    if (!g) { if (now - st.landedAt < 30_000) this.graphFor(apt, p.latitude, p.longitude).catch(() => {}); return; }
+    const hdg = Number(p.heading_true), ex = exitInfo(g, p.latitude, p.longitude, hdg, Math.max(gs, 3));
+    const h = hdg * Math.PI / 180, behind = v.ex && ((v.ex.lon - p.longitude) * Math.cos(p.latitude * Math.PI / 180) * Math.sin(h) + (v.ex.lat - p.latitude) * Math.cos(h)) < 0;
+    let text = null;
+    if (v.n === 0 || (behind && ex && ex.node.id !== v.ex.id)) {   // first instruction, or the exit was passed: the next one ahead
+      v.n = Math.max(1, v.n >= 3 ? 1 : v.n);
+      if (ex) { v.ex = { id: ex.node.id, lat: ex.node.lat, lon: ex.node.lon }; text = ph.vacate(ex.side, ex.twy ? spokenName(ex.twy) : "", 1); }
+      else if (v.n === 1 && !v.said) text = ph.vacate("", "", 1);
+    } else if (gs < 20 && now - v.at > 25_000 && v.n < 4) {   // stays on the runway: repeat, more insistent each time
+      const n = Math.min(v.n + 1, 3), e2 = ex || null;
+      if (e2) v.ex = { id: e2.node.id, lat: e2.node.lat, lon: e2.node.lon };
+      v.n = n; text = ph.vacate(e2 ? e2.side : "", e2 && e2.twy ? spokenName(e2.twy) : "", n);
+    }
+    if (text) { v.at = now; v.said = true; this.addMsg(c, text, "auto", { urgent: v.n >= 3 }); }
+  }
+  // squawk of this aircraft: the one already assigned, else a free one (null = none free)
+  async ensureSquawk(c) {
+    if (!c.assigned) {
+      const sq = this.pickSquawk(); if (sq === null) return null;
+      c.assigned = { squawk: sq, at: Date.now() };
+      await this.ctx.storage.put("sq:" + c.pos.icao_address, c.assigned);
+    }
+    return c.assigned.squawk;
+  }
+  // IFR clearance text as the auto-ATC gives it (squawk, SID, initial climb, QNH); null without a free squawk
+  async clnText(c, rwy) {
+    const plan = c.plan || {}, ph = PHRASE[c.lang === "pt" ? "pt" : "en"], dep = up(plan.departure_airport);
+    const sq = await this.ensureSquawk(c); if (sq === null) return null;
+    const wx = /^[A-Z]{4}$/.test(dep) ? await this.weather(dep).catch(() => null) : null;
+    const cr = parseAlt(plan.cruise_altitude), init = cr && cr < TRANS_ALT ? altSay(cr) : (cr ? TRANS_ALT + " feet" : "");
+    return ph.clearance(up(plan.arrival_airport), rwy, sq, init, wx && wx.qnh ? wx.qnh : "", procOf(plan).sid);
+  }
   occupant(key, apt, rwy, now) {
     for (const [k, o] of this.clients) {
       const q = o.pos;
@@ -1078,20 +1134,17 @@ export class Hub {
         }
         st.gr.land = 0; st.gr.taxi = now + 30 * 60_000;
         const lapt = up(p.rwy_apt) || arr;   // after touchdown apt may fall back to the departure airport (no runway match): the arrival is the right one
-        if (lapt && lapt === arr && /^[A-Z]{4}$/.test(lapt)) st.rollout = lapt;   // taxi route to the gate follows once the speed is down
+        if (lapt && lapt === arr && /^[A-Z]{4}$/.test(lapt)) { st.rollout = lapt; st.vac = { n: 0, at: 0, ex: null }; }   // vacate instruction first, the taxi route to the gate follows once the runway is clear
         c.emerg = null;   // an emergency ends on the ground (its landing is never a violation)
         if (cleared && !busy && lapt && lapt === arr) { const f = this.pf(p.fq_arr, arr, ["GND"]); say(ph.welcome(apt, f), false, "Ground" + (f ? " " + f : "")); }
       } else if (now > st.grace) {
         if (cur === "ground" && gs >= 10 && !(st.gr.taxi > now) && !(st.gr.takeoff > now))
           this.violate(key, c, st, "taxi", apt, "", now, () => say(ph.vTaxi, true));
-        if (cur === "runway" && !(st.gr.takeoff > now) && now - st.landedAt > 120_000 && (st.gr.taxi > now ? gs > 35 : (p.on_rwy || gs >= 15)))   // taxi clearance includes crossing / entering runways (as with a human controller); only > 35 kt counts as a takeoff attempt
+        if (cur === "runway" && !(st.gr.takeoff > now) && now - st.landedAt > 120_000 && (st.gr.taxi > now ? (gs > 35 || (st.vac && st.vac.n >= 3)) : (p.on_rwy || gs >= 15)))   // taxi clearance includes crossing / entering runways (as with a human controller); only > 35 kt counts as a takeoff attempt, or staying on the runway after the vacate calls
           this.violate(key, c, st, "runway", apt, onRwys[0] || "", now, () => say(ph.vRunway(spokenRwy(onRwys[0] || "")), true));
       }
     }
-    if (st.rollout && cur !== "air" && prev !== "air" && gs < 35 && now - st.landedAt > 6000) {
-      const a = st.rollout; st.rollout = null;
-      this.groundRoute(key, c, "gate", a, "", 25_000).then(r => { this.addMsg(c, r ? r.text : ph.gTaxiGate("", ""), "auto", {}); }, () => {});
-    }
+    if (st.rollout && cur !== "air" && prev !== "air") this.vacateStep(key, c, st, p, cur, gs, now, ph);
     if (c.viol && now - c.viol.at > VIOL_SHOW_MS) c.viol = null;
     return out;
   }
@@ -1099,7 +1152,7 @@ export class Hub {
   // Clearances as the strip shows them (set by a human controller, or by the auto-ATC's answers)
   clrOf(c, now) {
     const st = c.st, g = (st && st.gr) || {};
-    return { taxi: g.taxi > now, takeoff: g.takeoff > now, land: g.land > now, alt: st && st.alt ? st.alt.ft : null };
+    return { cross: g.cross > now, taxi: g.taxi > now, takeoff: g.takeoff > now, land: g.land > now, alt: st && st.alt ? st.alt.ft : null };
   }
   // Human-controlled airport: no calls to the pilot, only a tag for the controller (taxi / runway = takeoff / landing / altitude without clearance).
   humanTrack(key, c, st, prev, cur, now, apt) {
@@ -1155,7 +1208,7 @@ export class Hub {
       const d = haversineMi(lat, lon, pos.latitude, pos.longitude);
       if (d <= rad) {
         const callsign = normCallsign(c.plan.callsign ?? pos.callsign);
-        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(c.bot ? (c.nick ? { nick: c.nick } : {}) : this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), distance_miles: Math.round(d * 10) / 10 });
+        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(c.bot ? (c.nick ? { nick: c.nick } : {}) : this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), ...procOf(c.plan), ...this.exitHint(pos), distance_miles: Math.round(d * 10) / 10 });
       }
     }
     // one symbol per airport; its staffed roles are listed in `positions`
@@ -1761,12 +1814,26 @@ export class Hub {
       if (!tunedTo(target.pos.freq, normFreq(d.freq))) return json({ error: "not_tuned", freq: target.pos.freq, callsign: normCallsign(target.plan.callsign ?? target.pos.callsign) }, 409);
       { const ob = this.airspaceBlock(String(d.holder || ""), target); if (ob) return json(ob, 409); }
       const type = String(d.type || ""), now = Date.now(), on = d.on !== false;
-      if (!["taxi", "takeoff", "land", "alt"].includes(type)) return json({ error: "type must be taxi, takeoff, land or alt" }, 400);
+      if (!["taxi", "takeoff", "land", "alt", "pushback", "cross", "clearance"].includes(type)) return json({ error: "type must be taxi, takeoff, land, alt, pushback, cross or clearance" }, 400);
       const st = target.st || (target.st = { gr: {}, ph: null, at: 0, lat: 0, lon: 0, grace: now + GRACE_MS, calls: {}, viol: {}, landedAt: 0, landRwy: "" });
       if (type === "alt") {
         if (!on) st.alt = null;
         else { const ft = parseAlt(d.altitude); if (!ft) return json({ error: "bad_altitude" }, 400); st.alt = { ft, at: now }; }
-      } else st.gr[type] = on ? now + CLR_MS[type] : 0;
+      } else if (type === "pushback") { if (on) st.pushed = now; }
+      else if (type === "clearance") { if (on && await this.ensureSquawk(target) === null) return json({ error: "no free squawk" }, 409); }
+      else st.gr[type] = on ? now + CLR_MS[type] : 0;
+      // runway chosen by the controller (else the pilot's preferred one from the flight plan)
+      const tpl = target.plan || {}, crw = cleanRunway(d.runway);
+      let busyCs = "";
+      if (on && type === "cross") {   // the crossing holds the runway for a minute; tell the controller when someone else is on it
+        const tk0 = [...this.clients].find(([, x]) => x === target)?.[0], capt = up(target.pos.rwy_apt) || up(st.landedAt ? tpl.arrival_airport : tpl.departure_airport);
+        if (crw && capt) {
+          const oc = this.occupant(tk0, capt, crw, now);
+          if (oc) busyCs = normCallsign(oc.plan.callsign ?? oc.pos.callsign);
+          else this.rwy.set(rwyKey(capt, crw), { key: tk0, type: "cross", until: now + 60_000 });
+        }
+      }
+      if (on && type === "land" && crw) st.landRwy = crw;
       if (on && type === "taxi") this.gwCredit(key, icao, now);
       if (on && target.viol) { const vt = target.viol.type; if ((type === "taxi" && vt === "taxi") || (type === "takeoff" && vt === "runway") || (type === "land" && vt === "landing") || (type === "alt" && vt === "alt")) target.viol = null; }
       if (on && d.msg === true) {   // controller's "Auto msg" switch: tell the pilot in text too
@@ -1786,12 +1853,21 @@ export class Hub {
             }
           }
         }
-        else if (type === "takeoff") text = ph.takeoff(cleanRunway(tp.departure_runway));
-        else if (type === "land") text = ph.land(cleanRunway(tp.arrival_runway));
-        else { const ft = target.st.alt.ft, cur = Number(target.pos.altitude_ft) || 0; text = Math.abs(ft - cur) < 200 ? (target.lang === "pt" ? "Mantenha " : "Maintain ") + altSay(ft) : ph[ft > cur ? "climb" : "descent"](ft); }
+        else if (type === "takeoff") text = ph.takeoff(crw || cleanRunway(tp.departure_runway));
+        else if (type === "land") text = ph.land(crw || cleanRunway(tp.arrival_runway));
+        else if (type === "cross") text = ph.crossR(spokenRwy(crw));
+        else if (type === "pushback") {
+          const rw3 = crw || cleanRunway(tp.departure_runway), fi = d.face === "" || d.face == null ? -1 : Number(d.face), fl = target.lang === "pt" ? "pt" : "en";
+          text = ph.pushback(rw3, Number.isInteger(fi) && fi >= 0 && fi < 8 ? (fl === "pt" ? FACE_PT : FACE)[fi] : faceSay(rw3, fl));
+        }
+        else if (type === "clearance") text = await this.clnText(target, crw || cleanRunway(tp.departure_runway)) || ph.cleared;
+        else { const ft = target.st.alt.ft, cur = Number(target.pos.altitude_ft) || 0, pr = procOf(tp);
+          if (d.via === "sid" && pr.sid && ft > cur) text = ph.climbVia(pr.sid, ft);
+          else if (d.via === "star" && pr.star && ft < cur) { const w2 = this.wxNow(up(tp.arrival_airport)); text = ph.todVia(pr.star, altSay(ft), w2 && w2.qnh ? w2.qnh : "", cleanRunway(tp.arrival_runway)); }
+          else text = Math.abs(ft - cur) < 200 ? (target.lang === "pt" ? "Mantenha " : "Maintain ") + altSay(ft) : ph[ft > cur ? "climb" : "descent"](ft); }
         this.addMsg(target, text, "msg", {});
       }
-      return json({ success: true, clr: this.clrOf(target, now) });
+      return json({ success: true, clr: this.clrOf(target, now), ...(busyCs ? { busy: busyCs } : {}) });
     }
 
     // controller text to a whole frequency: every pilot tuned to it gets the message; the controller keeps one log line

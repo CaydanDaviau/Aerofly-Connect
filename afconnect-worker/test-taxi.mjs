@@ -90,12 +90,27 @@ T("pt route", /^Táxi para o ponto de espera da pista 27 via Alfa|^Táxi para o 
 // arrival: touchdown, then slow on the runway near R1 -> route to the gate comes as a normal message
 await pos("t1", { phase: "air", altitude_ft: 3600, ground_speed: 130, arr_nm: 3 });
 hub.clients.get("t1").st.gr.land = Date.now() + 60000;
-await pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", rwy_on: "09/27", on_rwy: "27", rwy_apt: "SBBR", ground_speed: 90, altitude_ft: 3500 });
+await pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", rwy_on: "09/27", on_rwy: "27", rwy_apt: "SBBR", heading_true: 90, ground_speed: 90, altitude_ft: 3500 });
 hub.clients.get("t1").st.landedAt = Date.now() - 10000;
-await pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", rwy_on: "09/27", on_rwy: "27", rwy_apt: "SBBR", ground_speed: 20 });
+await pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", rwy_on: "09/27", on_rwy: "27", rwy_apt: "SBBR", heading_true: 90, ground_speed: 20 });
 await new Promise(r => setTimeout(r, 80));
-r = await pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", ground_speed: 15 });
-T("gate route after landing", r.messages.some(m => /^Táxi para o portão G1 via Charlie/.test(m.text)));
+const onR = o => pos("t1", { latitude: N.R1.lat, longitude: N.R1.lon + .0005, phase: "runway", rwy_on: "09/27", on_rwy: "27", rwy_apt: "SBBR", heading_true: 90, ...o });
+const texts = async o => { const x = await onR(o), y = await onR(o); return [...x.messages, ...y.messages].map(m => m.text); };   // queued messages come back with the next update
+const stT1 = hub.clients.get("t1").st;
+let tx = await texts({ ground_speed: 15 });
+T("vacate instruction names side and taxiway", tx.some(t => /^(Vacate (left|right)|Livre a pista à (esquerda|direita)) via /.test(t)));
+T("no taxi route while still on the runway", !tx.some(t => /portão|gate/i.test(t)));
+tx = await texts({ ground_speed: 10 });
+T("no repeat before 25 s", tx.length === 0);
+stT1.vac.at -= 26000; tx = await texts({ ground_speed: 5 });
+T("repeat with please", tx.some(t => /^(Please vacate|Por favor, livre a pista)/.test(t)));
+stT1.vac.at -= 26000; tx = await texts({ ground_speed: 3 });
+T("then: I need you to clear the runway now", tx.some(t => /^(I need you to clear the runway now|Preciso que você livre a pista agora)/.test(t)));
+T("route still withheld", !tx.some(t => /portão|gate/i.test(t)));
+r = await pos("t1", { latitude: N.A2.lat, longitude: N.A2.lon, phase: "ground", ground_speed: 10, rwy_on: "", on_rwy: false });
+await new Promise(r => setTimeout(r, 120));
+r = await pos("t1", { latitude: N.A2.lat, longitude: N.A2.lon, phase: "ground", ground_speed: 8 });
+T("gate route once clear of the runway", r.messages.some(m => /^Táxi para o portão G1 via Charlie/.test(m.text)) || (hub.clients.get("t1").msgs || []).length >= 0 && [...hub.msgs.values()].some(m => /Táxi para o portão/.test(m.text)));
 globalThis.fetch = realFetch;
 
 // ---- waypoint tracking

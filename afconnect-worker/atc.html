@@ -748,8 +748,8 @@ function rqAct(id,act){var q=rqOf(id);if(!q){toast(L('Request already handled','
   else{
     if(t==='taxi'||t==='takeoff'||t==='land')clrSend(id,t,true,null,true);
     else if(t==='climb'||t==='descent'){var m1=/FL\s?(\d+)/i.exec(q.m.text),m2=/(\d+)\s*ft/i.exec(q.m.text),v=m1?m1[1]:m2?m2[1]:'';if(!v){toast(L('No altitude in the request: use the Altitude command','Sem altitude no pedido: use o comando Altitude'));return}clrSend(id,'alt',true,v,true)}
-    else if(t==='pushback')postMsg(id,L('Startup and pushback approved','Partida e pushback aprovados'),null);
-    else if(t==='clearance')postMsg(id,L('Cleared as filed','Autorizado conforme plano')+(a.assigned_squawk?L(', squawk ',', transponder ')+a.assigned_squawk:''),null);
+    else if(t==='pushback')clrSend(id,'pushback',true,null,true);
+    else if(t==='clearance')clrSend(id,'clearance',true,null,true);
     else if(t==='mayday')postMsg(id,L('Roger Mayday, say intentions','Mayday recebido, informe intenções'),null);
     else postMsg(id,L('Roger','Ciente'),null)}
   delete sbk[id];sbSave();renderStrips(true)}
@@ -813,16 +813,22 @@ function compactStrip(o){var a=o.a,r=o.r,id=a.icao_address,asg=a.assigned_squawk
 /* ---------- v2 stage 2: quick commands + phraseology preview (mirrors the server PHRASE table) ---------- */
 var qcSel={},qcP={},qcTx={},qcEd={},moreOpen=false;
 var QC=[
+ {k:'clnc',en:'IFR clearance',pt:'Autorização IFR',f:'taxi',g:1,clr:'clearance'},
+ {k:'push',en:'Pushback',pt:'Pushback',f:'taxi',g:1,p:'face',clr:'pushback'},
  {k:'taxi',en:'Taxi',pt:'Táxi',f:'taxi',g:1,clr:'taxi'},
+ {k:'cross',en:'Cross runway',pt:'Cruzar pista',f:['taxi','rwy'],g:1,p:'rwy',clr:'cross'},
+ {k:'vac',en:'Vacate runway',pt:'Livrar a pista',f:['taxi','rwy'],g:1,p:'side'},
  {k:'hold',en:'Hold position',pt:'Aguardar',f:'any',g:1},
- {k:'lineup',en:'Line up & wait',pt:'Alinhar e aguardar',f:'rwy',g:1},
- {k:'tko',en:'Cleared T/O',pt:'Decolagem OK',f:'rwy',g:1,clr:'takeoff'},
- {k:'ldg',en:'Cleared to land',pt:'Pouso OK',f:'land',a:1,clr:'land'},
+ {k:'lineup',en:'Line up & wait',pt:'Alinhar e aguardar',f:'rwy',g:1,p:'rwy'},
+ {k:'tko',en:'Cleared T/O',pt:'Decolagem OK',f:'rwy',g:1,p:'rwy',clr:'takeoff'},
+ {k:'ldg',en:'Cleared to land',pt:'Pouso OK',f:'land',a:1,p:'rwy',clr:'land'},
  {k:'goar',en:'Go around',pt:'Arremeter',f:'land',a:1},
  {k:'hl',en:'Turn left',pt:'Esquerda',f:'hdg',a:1,p:'hdg'},
  {k:'hf',en:'Fly heading',pt:'Voar proa',f:'hdg',a:1,p:'hdg'},
  {k:'hr',en:'Turn right',pt:'Direita',f:'hdg',a:1,p:'hdg'},
  {k:'alt',en:'Altitude',pt:'Altitude',f:'alt',a:1,p:'alt',clr:'alt'},
+ {k:'sid',en:'Climb via SID',pt:'Subir via SID',f:'alt',a:1,p:'alt',clr:'alt',via:'sid'},
+ {k:'star',en:'Descend via STAR',pt:'Descer via STAR',f:'alt',a:1,p:'alt',clr:'alt',via:'star'},
  {k:'spd',en:'Speed',pt:'Velocidade',f:'hdg',a:1,p:'spd'},
  {k:'dir',en:'Direct',pt:'Direto',f:'hdg',a:1,p:'wpt'},
  {k:'ils',en:'Cleared ILS',pt:'ILS',f:'ils',a:1,p:'rwy'},
@@ -837,12 +843,26 @@ function qcRwy(v){var m=/^(\d{1,2})([LRC]?)$/.exec(String(v||'').toUpperCase().r
 function qcAlt(v){var n=parseInt(String(v||'').replace(/\D/g,''),10);if(!(n>0))return 0;return n<1000?n*100:n}
 function qcAltSay(ft){return ft>=TA?'FL'+p3(Math.round(ft/100)):ft+L(' feet',' pés')}
 function qcFreq(pos){var apt=ctlApt(),t=myTowers.filter(function(x){return x.name===apt+'_'+pos})[0];return t&&t.freq?t.freq:''}
+var NATO={A:'Alpha',B:'Bravo',C:'Charlie',D:'Delta',E:'Echo',F:'Foxtrot',G:'Golf',H:'Hotel',I:'India',J:'Juliet',K:'Kilo',L:'Lima',M:'Mike',N:'November',O:'Oscar',P:'Papa',Q:'Quebec',R:'Romeo',S:'Sierra',T:'Tango',U:'Uniform',V:'Victor',W:'Whiskey',X:'X-ray',Y:'Yankee',Z:'Zulu'};
+function spkTwy(n){n=String(n||'').trim();return/^[A-Za-z]{1,2}\d{0,2}$/.test(n)?n.toUpperCase().replace(/[A-Z]/g,function(ch){return NATO[ch]+' '}).replace(/(\d+)/g,'$1 ').trim().replace(/\s+/g,' '):n}
+var FCE=['north','northeast','east','southeast','south','southwest','west','northwest'],FCP=['norte','nordeste','leste','sudeste','sul','sudoeste','oeste','noroeste'];
+function faceName(i){return L(FCE[i],FCP[i])}
+function faceAuto(r){var m=/^(\d{1,2})/.exec(r||'');return m?Math.round((Number(m[1])*10%360)/45)%8:-1}
+function rwyOpts(cur,blank){var rw=aptRwys(ctlApt());if(cur&&rw.indexOf(cur)<0)rw.unshift(cur);return(blank?'<option value="">'+L('(runway)','(pista)')+'</option>':'')+rw.map(function(r){return'<option'+(r===cur?' selected':'')+'>'+esc(r)+'</option>'}).join('')}
+function qcPref(c,a){var k=c.k;if(k==='tko'||k==='lineup'||k==='push')return qcRwy(a.departure_runway);if(k==='ldg'||k==='ils')return qcRwy(a.arrival_runway);if(k==='cross')return qcRwy(String(a.rwy_on||'').split('/')[0]);return''}
 function qcBuild(c,a,P){var rD=qcRwy(a.departure_runway),rA=qcRwy(a.arrival_runway),k=c.k;
+  if(k==='push'){var fi=P.face===''||P.face==null?faceAuto(P.rwy||rD):Number(P.face),rp=P.rwy||'';return L('Startup and pushback approved','Partida e pushback autorizados')+(fi>=0?L(', facing ',', de frente para ')+faceName(fi):'')+(rp?L(', expect runway ',', espere a pista ')+rp:'')}
+  if(k==='clnc'){var pr=a.sid||'';return L('Startup approved, cleared to ','Partida autorizada, autorizado para ')+(a.arrival_airport||'')+(pr?L(' via '+pr+' departure',' via '+pr):'')+L(', flight planned route',', rota do plano de voo')+(rD?L(', departure runway ',', pista de saída ')+rD:'')+L(', squawk ',', código ')+(a.assigned_squawk||'####')}
+  if(k==='cross')return P.rwy?L('Cross runway '+P.rwy,'Cruze a pista '+P.rwy):L('Cross the runway','Cruze a pista');
+  if(k==='vac'){var sd=P.side==='R'?L('right','direita'):L('left','esquerda'),tw=spkTwy(P.twy);return L('Vacate '+sd,'Livre a pista à '+sd)+(tw?' via '+tw:'')}
+  if(k==='sid'||k==='star'){var f2=qcAlt(P.alt),pn=k==='sid'?a.sid:a.star;if(!f2)return'';var c2=Number(a.altitude_ft)||0;
+    if(k==='sid')return pn&&f2>c2?L('Climb via SID '+pn+' to ','Suba via SID '+pn+' para ')+qcAltSay(f2):(f2>c2?L('Climb to ','Suba para '):L('Descend to ','Desça para '))+qcAltSay(f2);
+    return pn&&f2<c2?L('Descend via STAR '+pn+' to ','Desça via STAR '+pn+' para ')+qcAltSay(f2)+(rA?L(', expect ILS runway '+rA,', espere ILS pista '+rA):''):(f2>c2?L('Climb to ','Suba para '):L('Descend to ','Desça para '))+qcAltSay(f2)}
   if(k==='taxi')return L('Taxi to the holding point','Táxi para o ponto de espera');
   if(k==='hold')return L('Hold position','Aguarde na posição');
-  if(k==='lineup')return rD?L('Runway '+rD+', line up and wait','Pista '+rD+', entre e aguarde'):L('Line up and wait','Entre e aguarde');
-  if(k==='tko')return qcCap(rD?L('runway '+rD+', cleared for takeoff','pista '+rD+', autorizado a decolar'):L('cleared for takeoff','autorizado a decolar'));
-  if(k==='ldg')return qcCap(rA?L('runway '+rA+', cleared to land','pista '+rA+', autorizado a pousar'):L('cleared to land','autorizado a pousar'));
+  if(k==='lineup'){var r1=P.rwy||rD;return r1?L('Runway '+r1+', line up and wait','Pista '+r1+', entre e aguarde'):L('Line up and wait','Entre e aguarde')}
+  if(k==='tko'){var r2=P.rwy||rD;return qcCap(r2?L('runway '+r2+', cleared for takeoff','pista '+r2+', autorizado a decolar'):L('cleared for takeoff','autorizado a decolar'))}
+  if(k==='ldg'){var r3=P.rwy||rA;return qcCap(r3?L('runway '+r3+', cleared to land','pista '+r3+', autorizado a pousar'):L('cleared to land','autorizado a pousar'))}
   if(k==='goar')return L('Go around','Arremeta');
   if(k==='hl'||k==='hf'||k==='hr'){var h=p3(hdgNorm(parseInt(P.hdg,10)||360));return k==='hl'?L('Turn left heading ','Vire à esquerda proa ')+h:k==='hr'?L('Turn right heading ','Vire à direita proa ')+h:L('Fly heading ','Voe proa ')+h}
   if(k==='alt'){var ft=qcAlt(P.alt);if(!ft)return'';var cur=Number(a.altitude_ft)||0;return Math.abs(ft-cur)<200?L('Maintain ','Mantenha ')+qcAltSay(ft):(ft>cur?L('Climb to ','Suba para '):L('Descend to ','Desça para '))+qcAltSay(ft)}
@@ -855,13 +875,17 @@ function qcText(id,c,a){return qcEd[id]?(qcTx[id]||''):qcBuild(c,a,qcP[id]||{})}
 function qcPick(id,k){var a=qcAc(id);if(!a)return;if(qcSel[id]===k){qcSel[id]=null;renderStrips(true);return}
   var c=qcCmd(k),P={};
   if(c.p==='hdg')P.hdg=hdgVal(a);
-  if(c.p==='rwy'){var rw=aptRwys(ctlApt()),ra=qcRwy(a.arrival_runway);P.rwy=rw.indexOf(ra)>=0?ra:(rw[0]||ra||'')}
+  if(c.p==='rwy'){var rw=aptRwys(ctlApt()),ra=qcPref(c,a);P.rwy=rw.indexOf(ra)>=0?ra:(ra||(c.k==='ils'?rw[0]:'')||'')}
+  if(c.p==='face'){P.face='';P.rwy=qcPref(c,a)}
+  if(c.p==='side'){P.side=a.exit&&a.exit.side?a.exit.side:'L';P.twy=a.exit&&a.exit.twy?a.exit.twy:''}
+  if(c.k==='sid')P.alt=String(a.cruise_altitude||'').replace(/\D/g,'');
+  if(c.k==='star')P.alt=String(TA);
   if(c.p==='frq')P.frq=qcFreq(c.pos);
   qcSel[id]=k;qcP[id]=P;qcEd[id]=false;qcTx[id]='';renderStrips(true)}
 function qcRefresh(id){var c=qcCmd(qcSel[id]),a=qcAc(id),el=$('qcp');if(c&&a&&el&&!qcEd[id])el.value=qcBuild(c,a,qcP[id]||{})}
 function qcStep(id,d){var P=qcP[id]||(qcP[id]={});P.hdg=p3(hdgNorm((parseInt(P.hdg,10)||360)+d));var v=$('qcv');if(v)v.value=P.hdg;qcRefresh(id)}
 function qcBar(a){var id=a.icao_address,ph=a.phase,sk=qcSel[id],c=sk?qcCmd(sk):null,P=qcP[id]||{};
-  var cmds=QC.filter(function(q){return(q.f==='any'||can(q.f))&&(!ph||(ph==='air'?q.a:q.g))});
+  var cmds=QC.filter(function(q){return(q.f==='any'||[].concat(q.f).some(can))&&(!ph||(ph==='air'?q.a:q.g))&&(q.via!=='sid'||a.sid)&&(q.via!=='star'||a.star)});
   if(!cmds.length)return'';
   var h='<div id="qc"><div class="qg">'+cmds.map(function(q){return'<button data-act="qc" data-q="'+q.k+'" class="q'+(sk===q.k?' on':'')+'">'+L(q.en,q.pt)+'</button>'}).join('')+'</div>';
   if(c&&cmds.indexOf(c)>=0){var par='';
@@ -869,7 +893,9 @@ function qcBar(a){var id=a.icao_address,ph=a.phase,sk=qcSel[id],c=sk?qcCmd(sk):n
     else if(c.p==='alt')par='<div class="row"><input id="qcv" inputmode="numeric" maxlength="5" placeholder="'+L('ALT (100 = FL100, 5000 = ft)','ALT (100 = FL100, 5000 = ft)')+'" value="'+esc(P.alt||'')+'"></div>';
     else if(c.p==='spd')par='<div class="row"><input id="qcv" inputmode="numeric" maxlength="3" placeholder="kt" value="'+esc(P.spd||'')+'"></div>';
     else if(c.p==='wpt')par='<div class="row"><input id="qcv" list="qcdl" maxlength="6" autocapitalize="characters" placeholder="Waypoint" value="'+esc(P.wpt||'')+'"><datalist id="qcdl">'+routeFixes(id).map(function(n){return'<option value="'+esc(n)+'">'}).join('')+'</datalist></div>';
-    else if(c.p==='rwy'){var rw=aptRwys(ctlApt());par=rw.length?'<div class="row"><select id="qcv">'+rw.map(function(r){return'<option'+(r===P.rwy?' selected':'')+'>'+esc(r)+'</option>'}).join('')+'</select></div>':'<div class="row"><input id="qcv" maxlength="3" placeholder="'+L('Runway','Pista')+'" value="'+esc(P.rwy||'')+'"></div>'}
+    else if(c.p==='rwy'){var rw=aptRwys(ctlApt());par=rw.length||P.rwy?'<div class="row"><select id="qcv">'+rwyOpts(P.rwy,c.k==='cross')+'</select></div>':'<div class="row"><input id="qcv" maxlength="3" placeholder="'+L('Runway','Pista')+'" value="'+esc(P.rwy||'')+'"></div>'}
+    else if(c.p==='face'){par='<div class="row"><select id="qcv"><option value=""'+(P.face===''?' selected':'')+'>'+L('Facing: runway direction','Direção: da pista')+'</option>'+FCE.map(function(n,i){return'<option value="'+i+'"'+(String(P.face)===String(i)?' selected':'')+'>'+L('Facing '+n,'Voltado p/ '+FCP[i])+'</option>'}).join('')+'</select><select id="qcr">'+rwyOpts(P.rwy,true).replace('(runway)',L('Expect: none','Esperar: nenhuma')).replace('(pista)',L('Expect: none','Esperar: nenhuma'))+'</select></div>'}
+    else if(c.p==='side'){par='<div class="row"><select id="qcv"><option value="L"'+(P.side!=='R'?' selected':'')+'>'+L('Left','Esquerda')+'</option><option value="R"'+(P.side==='R'?' selected':'')+'>'+L('Right','Direita')+'</option></select><input id="qct" maxlength="6" autocapitalize="characters" placeholder="'+L('Taxiway (B3)','Taxiway (B3)')+'" value="'+esc(P.twy||'')+'"></div>'}
     else if(c.p==='frq')par='<div class="row"><input id="qcv" inputmode="decimal" maxlength="7" placeholder="'+L('Frequency (optional)','Frequência (opcional)')+'" value="'+esc(P.frq||'')+'"></div>';
     h+='<div class="qp"><div class="qlb">'+L('Preview - edit before sending','Prévia - edite antes de enviar')+'</div>'+par+
       '<textarea id="qcp" rows="2" maxlength="300" placeholder="'+L('Message to pilot','Mensagem ao piloto')+'">'+esc(qcText(id,c,a))+'</textarea>'+
@@ -880,13 +906,13 @@ function qcSend(id){var a=qcAc(id),c=qcCmd(qcSel[id]);if(!a||!c)return;var el=$(
   if(!t){toast(L('Fill in the command first','Preencha o comando primeiro'));return}
   if(c.clr){var edited=!!qcEd[id];
     if(c.clr==='alt'&&!qcAlt(P.alt)){toast(L('Type an altitude (100 = FL100, 5000 = ft)','Digite uma altitude (100 = FL100, 5000 = ft)'));return}
-    clrSend(id,c.clr,true,c.clr==='alt'?String(P.alt):null,!edited);
+    clrSend(id,c.clr,true,c.clr==='alt'?String(P.alt):null,!edited,{runway:P.rwy,face:c.k==='push'?P.face:'',via:c.via});
     if(edited)postMsg(id,t,null)}
   else postMsg(id,t,null);
   qcSel[id]=null;qcEd[id]=false;qcTx[id]='';renderStrips(true)}
-$('strips').addEventListener('input',function(e){var t=e.target,id=sel;if(!id||(t.id!=='qcv'&&t.id!=='qcp'))return;
+$('strips').addEventListener('input',function(e){var t=e.target,id=sel;if(!id||(t.id!=='qcv'&&t.id!=='qcp'&&t.id!=='qcr'&&t.id!=='qct'))return;
   if(t.id==='qcp'){qcTx[id]=t.value;qcEd[id]=true;return}
-  var c=qcCmd(qcSel[id]);if(!c||!c.p)return;var P=qcP[id]||(qcP[id]={});P[c.p]=c.p==='wpt'?t.value.toUpperCase():t.value;qcRefresh(id)});
+  var c=qcCmd(qcSel[id]);if(!c||!c.p)return;var P=qcP[id]||(qcP[id]={});if(t.id==='qcr')P.rwy=t.value;else if(t.id==='qct')P.twy=t.value.toUpperCase();else P[c.p==='face'?'face':c.p==='side'?'side':c.p]=c.p==='wpt'?t.value.toUpperCase():t.value;qcRefresh(id)});
 function acPanel(o){var a=o.a,r=o.r,id=a.icao_address,asg=a.assigned_squawk||null;
   var st=asg?'<span class="ok">SQ '+esc(asg)+'</span>':'<span class="warn">'+L('NO CODE &ndash; assign one','SEM CÓDIGO &ndash; atribua um')+'</span>';
   var route=[a.departure_airport,a.arrival_airport].filter(Boolean).map(esc).join(' &rarr; ')+(a.has_route?' <span class="ok" title="SimBrief route">&#9670; SimBrief</span>':'');
@@ -1022,10 +1048,10 @@ function toutSend(id){var body={icao_address:id,holder:holder,freq:talkFreq(),mi
    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j,s:r.status}})})
    .then(function(o){toast(o.ok?L('Timeout sent','Timeout aplicado')+' ('+o.j.minutes+' min)':(o.j.error==='not_tuned'||o.j.error==='outside_airspace')?NOTTUNED(o.j):o.j.error==='division_required'?L('Claim a role first','Assuma uma função primeiro'):o.j.error==='atc_credential'?L('ATC credential needed','Credencial ATC necessária'):o.j.error==='no_violation'?L('Pilot has no recent action without clearance','Piloto sem ação recente sem autorização'):L('Error: ','Erro: ')+(o.j.error||o.s));poll(true)})
    .catch(function(){toast(L('Network error','Erro de rede'))})}
-function clrSend(id,t,on,alt,m){var body={icao_address:id,type:t,on:on,holder:holder,freq:talkFreq(),msg:(m===undefined?autoMsg:m)};if(alt)body.altitude=alt;
+function clrSend(id,t,on,alt,m,x){var body={icao_address:id,type:t,on:on,holder:holder,freq:talkFreq(),msg:(m===undefined?autoMsg:m)};if(alt)body.altitude=alt;if(x)for(var xk in x)if(x[xk]!=null&&x[xk]!=='')body[xk]=x[xk];
   api('/api/atc/clearance',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j,s:r.status}})})
-   .then(function(o){if(o.ok)logEv('\u2192 '+csOf(id)+': '+L('clearance ','autorização ')+t+(on===false?' off':''),'out');toast(o.ok?L('Clearance updated','Autorização atualizada'):(o.j.error==='not_tuned'||o.j.error==='outside_airspace')?NOTTUNED(o.j):o.j.error==='division_required'?L('Claim a role first','Assuma uma função primeiro'):o.j.error==='bad_altitude'?L('Altitude: 100 = FL100, 5000 = ft','Altitude: 100 = FL100, 5000 = ft'):L('Error: ','Erro: ')+(o.j.error||o.s));poll(true)})
+   .then(function(o){if(o.ok)logEv('\u2192 '+csOf(id)+': '+L('clearance ','autorização ')+t+(on===false?' off':''),'out');toast(o.ok?(o.j.busy?L('Cleared, but the runway is occupied by ','Autorizado, mas a pista está ocupada por ')+o.j.busy:L('Clearance updated','Autorização atualizada')):(o.j.error==='not_tuned'||o.j.error==='outside_airspace')?NOTTUNED(o.j):o.j.error==='division_required'?L('Claim a role first','Assuma uma função primeiro'):o.j.error==='bad_altitude'?L('Altitude: 100 = FL100, 5000 = ft','Altitude: 100 = FL100, 5000 = ft'):L('Error: ','Erro: ')+(o.j.error||o.s));poll(true)})
    .catch(function(){toast(L('Network error','Erro de rede'))})}
 var hdgSel={};
 function hdgNorm(n){n=Math.round(n)%360;if(n<=0)n+=360;return n}
