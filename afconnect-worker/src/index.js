@@ -408,7 +408,7 @@ export default {
       const h = new Headers(request.headers); h.set("X-API-Key", wk); const mem = memberFlag(request, env, url); h.set("X-Member", mem ? "1" : "0"); h.set("X-Sec", mem ? "net" : modeFlag(request, url)); h.set("X-Atc", atcFlag(request, env, url, mem)); h.set("X-Atc-Raw", atcRaw(request, url)); h.set("X-Atc-Name", atcName(request, env, url)); h.set("X-IP", ipTag(request));
       return env.HUB.get(env.HUB.idFromName("global")).fetch(request, { headers: h });
     }
-    if (url.pathname === "/airspace-test") return airspaceTest(url);   // TEMP stage 1 check of the OpenAIP bulk export; remove after the layer is built
+    if (/^\/airspace\/[a-z]{2}\.json$/.test(url.pathname)) return airspaceProxy(url.pathname.slice(10, 12));
     if (!url.pathname.startsWith("/api/")) return json({ name: "abflug-community", ok: true });
     const key = (request.headers.get("X-API-Key") || (url.pathname === "/api/debug" ? url.searchParams.get("key") : "") || "").trim();
     if (url.pathname !== "/api/health" && url.pathname !== "/api/stats") {
@@ -422,47 +422,14 @@ export default {
   },
 };
 
-// TEMP: GET /airspace-test?f=br_asp.geojson reports what OpenAIP's bulk export looks like (size, CORS headers, property names, sample features)
-async function airspaceTest(url) {
-  const base = "https://storage.openaip.net/openaip-system-exports/";
-  const f = (url.searchParams.get("f") || "br_asp.geojson").replace(/[^A-Za-z0-9_.-]/g, "");
-  const out = { file: f };
+// GET /airspace/<cc>.json: OpenAIP's per-country airspace export (no CORS headers upstream) passed through untouched, so no CPU is spent parsing it; the page simplifies and caches it
+async function airspaceProxy(cc) {
+  const h = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" };
   try {
-    const r = await fetch(base + f, { headers: { Origin: "https://aeroflytest.caydanphoenix14.workers.dev" } });
-    out.status = r.status;
-    out.headers = {};
-    for (const h of ["content-type", "content-length", "content-encoding", "access-control-allow-origin", "access-control-allow-methods", "access-control-expose-headers", "last-modified", "etag", "cache-control"]) out.headers[h] = r.headers.get(h);
-    const txt = await r.text();
-    out.bytes = txt.length;
-    let j = null;
-    try { j = JSON.parse(txt); } catch (e) { out.parse_error = String(e).slice(0, 120); out.head = txt.slice(0, 400); }
-    if (j) {
-      const feats = j.features || (Array.isArray(j) ? j : []);
-      out.top_keys = Object.keys(j).slice(0, 10);
-      out.count = feats.length;
-      const keys = {}, types = {}, geoms = {};
-      for (const ft of feats) {
-        const p = ft.properties || ft;
-        for (const k of Object.keys(p)) keys[k] = (keys[k] || 0) + 1;
-        const t = p.type, c = p.icaoClass; const tk = t + "/" + c; types[tk] = (types[tk] || 0) + 1;
-        const g = ft.geometry && ft.geometry.type; geoms[g] = (geoms[g] || 0) + 1;
-      }
-      out.property_keys = keys; out.type_class_counts = types; out.geometry_types = geoms;
-      const pick = feats.filter(ft => /sbbr|brasilia|bras[ií]lia/i.test(JSON.stringify((ft.properties || ft).name || ""))).slice(0, 2);
-      out.samples = (pick.length ? pick : feats.slice(0, 2)).map(ft => {
-        const g = ft.geometry; const s = JSON.stringify(g || "");
-        return { properties: ft.properties || ft, geometry_type: g && g.type, geometry_chars: s.length, geometry_head: s.slice(0, 160) };
-      });
-    }
-  } catch (e) { out.error = String(e).slice(0, 200); }
-  // list of bucket keys (first page, filtered to asp files)
-  try {
-    const l = await fetch(base + "?list-type=2&prefix=" + encodeURIComponent((url.searchParams.get("p") || "br_")));
-    const t = await l.text();
-    out.list = [...t.matchAll(/<Key>([^<]+)<\/Key><LastModified>[^<]*<\/LastModified><ETag>[^<]*<\/ETag><Size>(\d+)<\/Size>/g)].map(m => m[1] + " " + m[2]).slice(0, 40);
-    out.list_cors = l.headers.get("access-control-allow-origin");
-  } catch (e) { out.list_error = String(e).slice(0, 120); }
-  return new Response(JSON.stringify(out, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+    const r = await fetch("https://storage.openaip.net/openaip-system-exports/" + cc + "_asp.geojson", { cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!r.ok) return new Response(JSON.stringify({ error: "no_airspace", status: r.status }), { status: r.status === 404 || r.status === 403 ? 404 : 502, headers: { ...h, "Cache-Control": "public, max-age=3600" } });
+    return new Response(r.body, { headers: h });
+  } catch (e) { return new Response(JSON.stringify({ error: "fetch_failed" }), { status: 502, headers: { ...h, "Cache-Control": "no-store" } }); }
 }
 
 const AIRSPACE_NM = { GND: 5, TWR: 15, APP: 50 };
