@@ -441,6 +441,34 @@ function evTime(v) { if (typeof v === "number" && isFinite(v)) return v; const t
 
 const CTR_SIZES = [100, 200, 300];   // Center radius choices (nm), centred on the airport it is claimed at
 const aspNm = r => r.pos === "CTR" ? (CTR_SIZES.includes(Number(r.radius)) ? Number(r.radius) : 200) : (AIRSPACE_NM[r.pos] || 50);
+// Real airspace for TWR / APP: the controller page sends the CTR / TMA outline(s) of the airport (from its openAIP data) with the claim. The Worker only checks it is sane
+// (<= 4 rings, <= 800 numbers each, every vertex within the cap, one ring contains the airport); anything else is dropped and the fixed circle stays in force.
+const POLY_CAP_NM = { TWR: 50, APP: 150 };
+function ringHas(r, lat, lon) { let ins = false; const n = r.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[2 * i], yi = r[2 * i + 1], xj = r[2 * j], yj = r[2 * j + 1]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; }
+function polyHas(poly, lat, lon) { for (let i = 0; i < poly.rings.length; i++) { const b = poly.bb[i]; if (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3]) continue; if (ringHas(poly.rings[i], lat, lon)) return true; } return false; }
+function cleanPoly(raw, lat, lon, pos) {
+  const cap = POLY_CAP_NM[pos];
+  if (!cap || !Array.isArray(raw) || !raw.length || raw.length > 4) return null;
+  const cl = Math.max(.08, Math.cos(lat * Math.PI / 180)), rings = [], bb = []; let total = 0, maxNm = 0, hit = false;
+  for (const rr of raw) {
+    if (!Array.isArray(rr) || rr.length < 6 || rr.length % 2 || rr.length > 800) return null;
+    total += rr.length; if (total > 2400) return null;
+    const r = [], b = [181, 91, -181, -91]; let px = null;
+    for (let i = 0; i < rr.length; i += 2) {
+      const x = Math.round(Number(rr[i]) * 1e4) / 1e4, y = Math.round(Number(rr[i + 1]) * 1e4) / 1e4;
+      if (!(Math.abs(x) <= 180 && Math.abs(y) <= 90)) return null;
+      if (px !== null && Math.abs(x - px) > 180) return null;   // crosses the antimeridian: not supported
+      px = x;
+      let dx = x - lon; if (dx > 180) dx -= 360; if (dx < -180) dx += 360;
+      const nm = Math.hypot((y - lat) * 60, dx * 60 * cl); if (nm > cap) return null; if (nm > maxNm) maxNm = nm;
+      r.push(x, y); if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (y < b[1]) b[1] = y; if (y > b[3]) b[3] = y;
+    }
+    if (ringHas(r, lat, lon)) hit = true;
+    rings.push(r); bb.push(b);
+  }
+  if (!hit) return null;
+  return { rings, bb, nm: Math.ceil(maxNm) };
+}
 const TOK_TTL_MS = 90 * 86_400_000;
 export class Hub {
   constructor(ctx) {
@@ -819,6 +847,12 @@ export class Hub {
     const now = Date.now();
     return [...this.towers.values()].some(t => t.holder === holder && POS_NAMES.includes(t.pos) && now - t.at <= POS_TTL_MS);
   }
+  // Is the point inside the role's airspace? A TWR/APP role with a stored CTR/TMA outline uses it (plus 1.5 nm around the airport so runway work is never blocked); otherwise the fixed circle.
+  aspCheck(r, la, lo) {
+    const a = this.towers.get(r.apt) || r, nm = haversineMi(Number(a.latitude), Number(a.longitude), la, lo) / 1.15078;
+    if (r.poly && r.poly.rings) return { ok: nm <= 1.5 || polyHas(r.poly, la, lo), nm, limit: r.poly.nm, poly: true };
+    const lim = aspNm(r); return { ok: nm <= lim, nm, limit: lim };
+  }
   // Airspace: a role only handles aircraft inside its circle around the airport (GND 5 nm, TWR 15 nm, APP 50 nm, CTR 100/200/300 nm as chosen when claimed).
   airspaceBlock(holder, target) {
     if (!holder || !target || !target.pos) return null;
@@ -828,11 +862,11 @@ export class Hub {
     if (!isFinite(la) || !isFinite(lo)) return null;
     let best = null;
     for (const r of roles) {
-      const a = this.towers.get(r.apt) || r, alat = Number(a.latitude), alon = Number(a.longitude);
-      if (!alat && !alon) return null;   // no airport position known: do not block
-      const nm = haversineMi(alat, alon, la, lo) / 1.15078, lim = aspNm(r);
-      if (nm <= lim) return null;
-      if (!best || nm - lim < best.nm - best.limit) best = { nm: Math.round(nm), limit: lim, role: r.pos, airport: r.apt };
+      const a = this.towers.get(r.apt) || r;
+      if (!Number(a.latitude) && !Number(a.longitude)) return null;   // no airport position known: do not block
+      const k = this.aspCheck(r, la, lo);
+      if (k.ok) return null;
+      if (!best || k.nm - k.limit < best.nm - best.limit) best = { nm: Math.round(k.nm), limit: k.limit, role: r.pos, airport: r.apt, ...(k.poly ? { poly: true } : {}) };
     }
     return { error: "outside_airspace", callsign: normCallsign(target.plan.callsign ?? target.pos.callsign), ...best };
   }
@@ -935,8 +969,7 @@ export class Hub {
     const air = c.pos.phase === "air" && (!type || type === "climb" || type === "descent");
     const inAsp = t => {
       if (!air) return true;
-      const a = this.towers.get(t.apt) || t;
-      return haversineMi(Number(a.latitude), Number(a.longitude), c.pos.latitude, c.pos.longitude) / 1.15078 <= aspNm(t);
+      return this.aspCheck(t, c.pos.latitude, c.pos.longitude).ok;
     };
     return [...this.towers.values()].some(t => ok(t) && ((apt && (t.apt || t.name) === apt && inAsp(t)) || haversineMi(t.latitude, t.longitude, c.pos.latitude, c.pos.longitude) <= TOWER_COVER_MI));
   }
@@ -1237,7 +1270,7 @@ export class Hub {
       const d = haversineMi(lat, lon, base.latitude, base.longitude);
       if (d > rad) continue;
       const e = towerAircraft({ ...base, name: a, pos: "APT", holder: undefined, freq: "" }, d);
-      e.positions = g.roles.map(r => ({ pos: r.pos || "TWR", freq: r.freq || "", ...(r.pos === "CTR" ? { radius: aspNm(r) } : {}), ...(r.freq ? this.freqRoster(r.freq, vm) : {}), claimed: !!r.holder, hid: r.holder ? hid(r.holder) : "", ctl: r.holder ? (r.ctl || "") : "", nick: r.holder ? (r.nick || "") : "" }));
+      e.positions = g.roles.map(r => ({ pos: r.pos || "TWR", freq: r.freq || "", ...(r.pos === "CTR" ? { radius: aspNm(r) } : {}), ...(r.poly ? { poly: true } : {}), ...(r.freq ? this.freqRoster(r.freq, vm) : {}), claimed: !!r.holder, hid: r.holder ? hid(r.holder) : "", ctl: r.holder ? (r.ctl || "") : "", nick: r.holder ? (r.nick || "") : "" }));
       e.owner_hid = g.anchor && g.anchor.owner ? hid(g.anchor.owner) : "";
       e.gold = !!(g.anchor && g.anchor.ev); e.ev_owner = g.anchor && g.anchor.evOwner ? g.anchor.evOwner : "";
       { const ok = g.anchor && g.anchor.owner ? this.holderKey.get(g.anchor.owner) : null; e.owner_stars = ok ? this.starsFor(ok) : null; e.owner_stripes = ok ? this.stripesFor(ok) : null; }
@@ -1334,7 +1367,7 @@ export class Hub {
     const air = c.pos.phase !== "ground" && c.pos.phase !== "runway", ok = air ? ["TWR", "APP", "CTR"] : ["GND", "TWR"];
     const roles = [...this.towers.values()].filter(t => t.holder && ok.includes(t.pos) && now - t.at <= POS_TTL_MS && secOf(t) === secOf(c));
     const la = Number(c.pos.latitude), lo = Number(c.pos.longitude);
-    const within = r => { const a = this.towers.get(r.apt) || r; return haversineMi(Number(a.latitude), Number(a.longitude), la, lo) / 1.15078 <= aspNm(r); };
+    const within = r => this.aspCheck(r, la, lo).ok;
     const cover = roles.filter(r => r.pos !== "CTR" && within(r));
     return new Set((cover.length ? cover : roles.filter(r => r.pos === "CTR" && within(r))).map(r => r.holder));
   }
@@ -2191,9 +2224,10 @@ export class Hub {
         if (old && old.ok) t.ok = old.ok;
         if (old && old.pend) t.pend = old.pend;
       }
+      if (pn.pos === "TWR" || pn.pos === "APP") { const pc = d.poly === undefined ? (old && old.poly) : cleanPoly(d.poly, lat, lon, pn.pos); if (pc) t.poly = pc; }   // real airspace outline (null/invalid = back to the circle)
       this.towers.set(name, t);
       await this.ctx.storage.put("tower:" + name, t);
-      return json({ success: true, callsign: "ATC_" + name, position: pn.pos, airport: pn.apt });
+      return json({ success: true, callsign: "ATC_" + name, position: pn.pos, airport: pn.apt, poly: !!t.poly });
     }
     if (p.startsWith("/api/account")) return this.accountApi(request, key, m, p);
     if (p === "/api/training/result" && (m === "PUT" || m === "POST")) return this.trainResult(key, await request.json().catch(() => ({})), Date.now());

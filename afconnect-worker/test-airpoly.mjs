@@ -1,0 +1,57 @@
+// Real airspace (CTR/TMA outline) for TWR/APP: run: node test-airpoly.mjs
+import worker, { Hub, TEST } from "./src/index.js";
+TEST.skipGrades = true; TEST.warnLimit = 0;
+const store = new Map(); const socks = [];
+const mkWs = () => { const w = { sent: [], att: null, closed: false, send(x) { this.sent.push(x); }, close() { this.closed = true; }, serializeAttachment(a) { this.att = JSON.parse(JSON.stringify(a)); }, deserializeAttachment() { return this.att; } }; return w; };
+let autoResp = null;
+const ctx = { storage: { get: async k => store.get(k), put: async (k, v) => store.set(k, v), delete: async k => store.delete(k), list: async ({ prefix }) => new Map([...store].filter(([k]) => k.startsWith(prefix))) },
+  blockConcurrencyWhile: async f => f(), acceptWebSocket: w => socks.push(w), getWebSockets: () => socks, setWebSocketAutoResponse: p => { autoResp = p; } };
+globalThis.WebSocketPair = function () { this[0] = mkWs(); this[1] = mkWs(); };
+globalThis.WebSocketRequestResponsePair = function (a, b) { this.request = a; this.response = b; };
+const RealResponse = Response;
+globalThis.Response = class extends RealResponse { constructor(b, i) { if (i && i.status === 101) { super(null, { status: 200 }); this.wsStatus = 101; this.webSocket = i.webSocket; } else super(b, i); } };
+const hub = new Hub(ctx);
+const env = { HUB: { idFromName: () => 1, get: () => ({ fetch: (r, init) => hub.fetch(new Request(r, init)) }) } };
+let fails = 0; const T = (n, v) => { if (!v) fails++; console.log(n + ":", v ? "PASS" : "FAIL"); };
+const up = (key, hdr = { Upgrade: "websocket" }) => worker.fetch(new Request("https://x/ws?key=" + key, { headers: hdr }), env);
+const LA = -15.87, LO = -47.92;
+const msg = async (ws, o) => { await hub.webSocketMessage(ws, JSON.stringify(o)); return JSON.parse(ws.sent[ws.sent.length - 1]); };
+const ctl = async (key, hold) => { await up(key); return socks[socks.length - 1]; };
+const pilot = async (key, cs, la, lo) => { await up(key); const w = socks[socks.length - 1]; await msg(w, { id: 1, method: "PUT", path: "/api/flightplan", body: { callsign: cs } }); await msg(w, { id: 2, method: "PUT", path: "/api/position", body: { latitude: la, longitude: lo, altitude_ft: 3000, ground_speed: 150, heading_true: 90 } }); return w; };
+const c1 = await ctl("c1");
+const H = "h1";
+const sq = d => [LO - d, LA - d, LO + d, LA - d, LO + d, LA + d, LO - d, LA + d, LO - d, LA - d];   // square, half-side d degrees
+const claim = (name, body) => msg(c1, { id: 5, method: "PUT", path: "/api/atc/tower", body: { name, holder: H, latitude: LA, longitude: LO, ...body } });
+const pA = await pilot("pa", "AAA1", LA, LO + 0.05), pB = await pilot("pb", "BBB2", LA, LO + 0.12), pC = await pilot("pc", "CCC3", LA, LO + 0.01);
+const tr = async () => (await msg(c1, { id: 9, method: "GET", path: "/api/traffic?lat=" + LA + "&lon=" + LO + "&radius_miles=500" })).body;
+const icao = async cs => (await tr()).aircraft.find(x => x.callsign === cs).icao_address;
+const say = async cs => (await msg(c1, { id: 6, method: "PUT", path: "/api/atc/message", body: { icao_address: await icao(cs), text: "Hello", holder: H } }));
+let a = await claim("SBBR_TWR", {});
+T("no outline: 7 nm aircraft inside the 15 nm circle", (await say("BBB2")).status === 200);
+a = await claim("SBBR_TWR", { poly: [sq(0.1)] });
+T("outline accepted", a.status === 200 && a.body.poly === true);
+T("3 nm aircraft inside the outline", (await say("AAA1")).status === 200);
+a = await say("BBB2");
+T("7 nm aircraft (inside circle, outside outline) is blocked", a.status === 409 && a.body.error === "outside_airspace" && a.body.poly === true && a.body.role === "TWR");
+T("aircraft over the airport (<1.5 nm) always handled", (await say("CCC3")).status === 200);
+a = await claim("SBBR_TWR", {});
+T("heartbeat without poly keeps the outline", a.body.poly === true && (await say("BBB2")).status === 409);
+T("positions entry flags the outline", (await tr()).aircraft.find(x => x.virtual_tower).positions.some(q => q.pos === "TWR" && q.poly === true));
+a = await claim("SBBR_TWR", { poly: null });
+T("poly:null clears it (circle again)", a.body.poly === false && (await say("BBB2")).status === 200);
+a = await claim("SBBR_TWR", { poly: [sq(1.5)] });
+T("outline beyond the 50 nm cap is dropped", a.body.poly === false);
+a = await claim("SBBR_TWR", { poly: [[LO + 0.2, LA + 0.2, LO + 0.3, LA + 0.2, LO + 0.3, LA + 0.3, LO + 0.2, LA + 0.2]] });
+T("outline not containing the airport is dropped", a.body.poly === false);
+a = await claim("SBBR_TWR", { poly: [[1, 2, 3]] });
+T("malformed outline is dropped", a.status === 200 && a.body.poly === false);
+a = await claim("SBBR_TWR", { poly: [sq(0.1), sq(0.2), sq(0.3), sq(0.4), sq(0.5)] });
+T("more than 4 rings dropped", a.body.poly === false);
+a = await claim("SBBR_TWR", { poly: [sq(0.1), sq(0.3)] });
+T("two nested rings ok", a.body.poly === true);
+await msg(c1, { id: 7, method: "DELETE", path: "/api/atc/tower?name=SBBR_TWR&holder=" + H });
+a = await claim("SBBR_APP", { poly: [sq(1.2)], holder: "h2" });   // another holder: the 2 min role cooldown applies per holder
+T("APP outline up to 150 nm accepted (72 nm square)", a.body.poly === true);
+a = await claim("SBBR_GND", { poly: [sq(0.1)], holder: "h3" });
+T("GND ignores poly (stays a circle)", a.status === 200 && a.body.poly === false);
+console.log(fails ? fails + " FAIL" : "0 FAIL"); process.exit(fails ? 1 : 0);
