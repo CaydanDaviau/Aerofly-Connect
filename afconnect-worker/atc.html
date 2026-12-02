@@ -460,15 +460,36 @@ function drawAsp(maxR){
     if(!jump){g.closePath();if(k!=='O'&&k!=='CTA'){g.fillStyle='rgba('+col+',.06)';g.fill()}}
     g.setLineDash(k==='R'||k==='D'||k==='P'?[6,4]:k==='CTA'?[2,3]:[]);
     g.lineWidth=k==='P'?2:1.3;g.strokeStyle='rgba('+col+','+(k==='O'?.5:.85)+')';g.stroke();
-    if(lab&&labels.length<25){var cp=projLL((b[1]+b[3])/2,(b[0]+b[2])/2);
-      if(cp[0]>30&&cp[1]>16&&cp[0]<W-30&&cp[1]<H-16)labels.push([cp,f,col])}
+    if(lab)labels.push([f,col,k])
   }
   g.setLineDash([]);g.font='9px ui-monospace,monospace';g.textBaseline='middle';g.textAlign='center';
-  for(var n=0;n<labels.length;n++){var L0=labels[n],cp=L0[0],ff=L0[1],cl=ff.c>=0&&ff.c<7?' '+'ABCDEFG'.charAt(ff.c):'',
-    t1=ff.n+cl,t2=aspLim(ff.l)+' - '+aspLim(ff.u);
-    g.lineWidth=2.5;g.strokeStyle='rgba(20,25,30,.9)';g.fillStyle='rgb('+L0[2]+')';
-    g.strokeText(t1,cp[0],cp[1]-5);g.fillText(t1,cp[0],cp[1]-5);g.strokeText(t2,cp[0],cp[1]+5);g.fillText(t2,cp[0],cp[1]+5)}
+  placeAspLabels(labels);
   g.restore()}
+/* one readable label per spot: the class letter is dropped when the name already says it, labels sit inside their own outline, smaller areas win, and a label that would overlap one already placed (or does not fit its outline) is skipped */
+function aspLabelText(f){var cl=f.c>=0&&f.c<7?'ABCDEFG'.charAt(f.c):'',n=f.n.replace(/\s+/g,' ').trim();
+  if(cl&&!new RegExp('(^|[^A-Z])(CLASS|CL\\.?)\\s*'+cl+'\\s*\\d?$|(^|\\s)'+cl+'$','i').test(n)&&!/CLASS\s*[A-G]/i.test(n))n+=' '+cl;
+  return n}
+function aspLabelPt(f,rr){   /* a point inside the outline near its middle (bbox centre, else a few scan lines) */
+  var b=f.b,cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2;if(ringHas(f.r,cy,cx))return[cx,cy];
+  for(var i=1;i<=8;i++){var y=b[1]+(b[3]-b[1])*i/9;var xs=[];
+    for(var m=0,n=f.r.length/2,j=n-1;m<n;j=m++){var x0=f.r[2*m],y0=f.r[2*m+1],x1=f.r[2*j],y1=f.r[2*j+1];if((y0>y)!==(y1>y))xs.push(x0+(y-y0)*(x1-x0)/(y1-y0))}
+    xs.sort(function(a,c){return a-c});if(xs.length>=2){var bi=0,bw=0;for(var q=0;q+1<xs.length;q+=2)if(xs[q+1]-xs[q]>bw){bw=xs[q+1]-xs[q];bi=q}return[(xs[bi]+xs[bi+1])/2,y]}}
+  return null}
+function placeAspLabels(labels){
+  var pri={CTR:0,R:1,D:1,P:1,TMA:2,CTA:3,O:4},c=[];
+  for(var i=0;i<labels.length;i++){var f=labels[i][0],pt=aspLabelPt(f,f.r);if(!pt)continue;
+    var sp=projLL(pt[1],pt[0]),px=(f.b[2]-f.b[0])*60*Math.cos(center.lat*Math.PI/180)/nmpp,py=(f.b[3]-f.b[1])*60/nmpp;
+    if(sp[0]<30||sp[1]<16||sp[0]>W-30||sp[1]>H-16||px<46||py<22)continue;
+    c.push({f:f,col:labels[i][1],x:sp[0],y:sp[1],pw:px,ph:py,p:pri[labels[i][2]]===undefined?4:pri[labels[i][2]],a:px*py})}
+  c.sort(function(a,b){return a.p-b.p||a.a-b.a});
+  var placed=[];
+  for(var n=0;n<c.length&&placed.length<24;n++){var o=c[n],t1=aspLabelText(o.f),t2=aspLim(o.f.l)+' - '+aspLim(o.f.u),w=Math.max(g.measureText(t1).width,g.measureText(t2).width)+4;
+    if(w>o.pw*1.15)continue;   /* does not fit its own outline */
+    var x0=o.x-w/2,x1=o.x+w/2,y0=o.y-11,y1=o.y+11,hit=false;
+    for(var k=0;k<placed.length;k++){var q=placed[k];if(x0<q[2]&&x1>q[0]&&y0<q[3]&&y1>q[1]){hit=true;break}}
+    if(hit)continue;placed.push([x0,y0,x1,y1]);
+    g.lineWidth=2.5;g.strokeStyle='rgba(20,25,30,.9)';g.fillStyle='rgb('+o.col+')';
+    g.strokeText(t1,o.x,o.y-5);g.fillText(t1,o.x,o.y-5);g.strokeText(t2,o.x,o.y+5);g.fillText(t2,o.x,o.y+5)}}
 function setAspBtn(){var b=$('aspBtn'),n=[L('off','desl.'),'CTR+TMA',L('all','todos')][aspMode];b.textContent=L('Airspace: ','Espaço aéreo: ')+n;b.style.borderColor=aspMode?'#4FE3D0':''}
 
 /* ---------- global waypoint fixes (What is flying? database; ODbL-1.0) ---------- */
