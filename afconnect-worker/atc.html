@@ -142,6 +142,7 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:#34e65a}
 #filters{display:flex;gap:6px;padding:0 0 8px;overflow-x:auto;flex:none}
 #filters button{min-height:30px;padding:2px 10px;white-space:nowrap;font-size:12px}
 #acFoot{margin-top:auto;padding-top:8px}#replayVoiceBtn{width:100%}
+#helpBox{display:none;border:1px solid #333b41;background:#101417;padding:8px 10px;margin-top:8px;font-size:13px;line-height:1.35}#helpBox h4{margin:10px 0 3px;color:#4FE3D0;font-size:13px}#helpBox h4:first-child{margin-top:0}#helpBox ul{margin:0;padding-left:18px}#helpBox li{margin:2px 0}#helpBox b{color:#fff}
 .mecard{border:1px solid #333b41;padding:10px;margin-bottom:10px;background:#101417}
 .mehd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.mehd b{font-size:16px;color:#fff}
 .kv{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1b2023}.kv b{color:#fff}
@@ -267,7 +268,9 @@ input,select{min-height:26px;padding:2px 6px;font-size:12px}
     <button id="dimBtn" title="Grey out aircraft that are not on my frequencies (they stay visible)">My freqs: off</button>
     <button id="aspBtn" title="Airspace outlines (openAIP): off, CTR+TMA, or all">Airspace: CTR+TMA</button>
     <button id="wpBtn" title="Waypoints: show all, or only those used by pilots' routes">Waypoints: all</button>
-    <button id="trainBtn" title="ATC training with AI traffic (offline simulation)">Training</button></div>
+    <button id="trainBtn" title="ATC training with AI traffic (offline simulation)">Training</button>
+    <button id="helpBtn" title="How to work an aircraft: requests, clearances, heading, handoff, strips">Help: how to work an aircraft</button></div>
+<div id="helpBox"></div>
 </div></div>
       <nav id="tabs"></nav>
     </div>
@@ -1263,6 +1266,34 @@ function drawAirspace(){   /* selected airport: all three circles, mine highligh
     else{g.setLineDash([6,5]);g.lineWidth=1;g.strokeStyle='rgba(255,255,255,.4)'}
     g.stroke();g.setLineDash([]);g.fillStyle=hi?'#4FE3D0':'rgba(255,255,255,.6)';g.fillText(rings[i][0]+' nm',c[0],c[1]-r-1)}
   g.restore()}
+
+/* ---------- Help card (Me tab): how to work an aircraft ---------- */
+var HELP=[
+ [L('1. Get set up','1. Preparação'),[
+  L('Open the airport, take a role (Ground, Tower or Approach) and set a frequency. The header then reads e.g. "KSFO · Tower".','Abra o aeroporto, assuma uma posição (Solo, Torre ou Aproximação) e defina a frequência. O topo mostra, por ex., "KSFO · Tower".'),
+  L('Pilots hear you only if they are tuned to your frequency (or untuned). You can only act on aircraft inside your airspace: the <b>cyan outline</b>.','Os pilotos só ouvem você se estiverem na sua frequência (ou sem frequência). Você só atua em aeronaves dentro do seu espaço aéreo: o <b>contorno ciano</b>.'),
+  L('When a human covers an airport, the automatic ATC stays quiet there.','Quando um controlador humano cobre o aeroporto, o ATC automático fica em silêncio.')]],
+ [L('2. Traffic tab','2. Aba Traffic'),[
+  L('Each strip: callsign, coloured chip, route, altitude/speed, squawk. Tap a strip to open the <b>Aircraft</b> tab.','Cada faixa: indicativo, selo colorido, rota, altitude/velocidade, squawk. Toque numa faixa para abrir a aba <b>Aircraft</b>.'),
+  L('Chips: <b>REQUEST</b> = pilot asks for something; <b>STANDBY</b> = your wait timer; <b>NO CLNC</b> = the pilot acted without a clearance; <b>MAYDAY</b> = red, handle first; <b>NO CODE</b> = no squawk assigned yet.','Selos: <b>REQUEST</b> = piloto pediu algo; <b>STANDBY</b> = seu cronômetro de espera; <b>NO CLNC</b> = agiu sem autorização; <b>MAYDAY</b> = vermelho, atenda primeiro; <b>NO CODE</b> = sem squawk.'),
+  L('Request queue (top): <b>Approve</b> sends the clearance and text, <b>Standby</b> starts a timer, <b>Unable</b> refuses.','Fila de pedidos (topo): <b>Approve</b> envia a autorização e o texto, <b>Standby</b> inicia um cronômetro, <b>Unable</b> recusa.')]],
+ [L('3. Aircraft tab','3. Aba Aircraft'),[
+  L('<b>Squawk</b>: assign one first.','<b>Squawk</b>: atribua um primeiro.'),
+  L('<b>Quick commands</b> follow the aircraft phase and your role. Tap one, edit the preview text if you like, then Send. Ground: IFR clearance, Pushback, Taxi, Hold position, Cross runway, Vacate runway. Runway/air: Line up &amp; wait, Cleared T/O, Cleared to land, Go around, heading (± 5/10), altitude, speed, Direct, Cleared ILS, Contact (frequency prefilled).','<b>Comandos rápidos</b> seguem a fase da aeronave e sua posição. Toque, edite o texto se quiser e envie. Solo: autorização IFR, Pushback, Taxi, Hold position, Cross runway, Vacate runway. Pista/ar: Line up &amp; wait, Cleared T/O, Cleared to land, Go around, proa (± 5/10), altitude, velocidade, Direct, Cleared ILS, Contact (frequência preenchida).'),
+  L('<b>Heading</b>: the yellow bug on the radar shows the selected heading before you send it.','<b>Proa</b>: a marca amarela no radar mostra a proa escolhida antes de enviar.'),
+  L('<b>Hold to talk</b>: speak on your frequency (up to 45 s).','<b>Segure para falar</b>: fale na sua frequência (até 45 s).'),
+  L('<b>Manual controls</b>: Taxi OK / T/O OK / Landing OK, ALT, draw a taxi route on the radar, free message.','<b>Controles manuais</b>: Taxi OK / T/O OK / Landing OK, ALT, desenhar rota de táxi no radar, mensagem livre.')]],
+ [L('4. Handoff','4. Transferência'),[
+  L('Pick another staffed role (e.g. TWR to APP) and press <b>Handoff</b>. The other controller gets <b>Accept / Decline</b>; once accepted the pilot is told to contact their frequency.','Escolha outra posição ocupada (ex.: TWR para APP) e toque em <b>Handoff</b>. O outro controlador recebe <b>Accept / Decline</b>; ao aceitar, o piloto é instruído a chamá-lo.')]],
+ [L('5. A typical departure','5. Uma partida típica'),[
+  L('Ground: IFR clearance, Pushback, Taxi. Tower: Line up &amp; wait, Cleared T/O. Then hand off to Approach: heading and altitude; then Center or release.','Solo: autorização IFR, Pushback, Taxi. Torre: Line up &amp; wait, Cleared T/O. Depois passe à Aproximação: proa e altitude; depois Centro ou libere.')]],
+ [L('6. Good to know','6. Bom saber'),[
+  L('<b>Auto msg</b> (this tab): on = each clearance button also sends the standard text; off = only the clearance is recorded.','<b>Auto msg</b> (esta aba): ligado = cada botão de autorização também envia o texto padrão; desligado = só registra a autorização.'),
+  L('Assign squawks, keep traffic apart (a loss of separation costs reputation) and do not leave requests unanswered.','Atribua squawks, mantenha o tráfego separado (perda de separação custa reputação) e não deixe pedidos sem resposta.')]]];
+function buildHelp(){var b=$('helpBox');if(b._b)return;b._b=1;var h='';
+  HELP.forEach(function(sec){h+='<h4>'+sec[0]+'</h4><ul>'+sec[1].map(function(t){return'<li>'+t+'</li>'}).join('')+'</ul>'});b.innerHTML=h}
+$('helpBtn').textContent=L('Help: how to work an aircraft','Ajuda: como atender uma aeronave');
+$('helpBtn').onclick=function(){buildHelp();var b=$('helpBox'),on=b.style.display!=='block';b.style.display=on?'block':'none';this.style.borderColor=on?'#4FE3D0':'';if(on)b.scrollIntoView({block:'nearest'})};
 $('aspBtn').onclick=function(){aspMode=(aspMode+1)%3;try{localStorage.setItem('afc_asp',String(aspMode))}catch(e){}setAspBtn();draw()};setAspBtn();
 $('wpBtn').onclick=function(){wpUsed=!wpUsed;try{localStorage.setItem('afc_wpused',wpUsed?'1':'0')}catch(e){}setWpBtn();draw()};setWpBtn();
 $('dimBtn').onclick=function(){dimOn=!dimOn;try{localStorage.setItem('afc_dim',dimOn?'1':'0')}catch(e){}setDimBtn();draw();renderStrips(true)};
