@@ -7,7 +7,7 @@ class Flight {
   // opts: { api, store, makeLink(), onState(state), now(), airports (core/airports.js instance, optional) }
   constructor(o) { Object.assign(this, o); this.stop_ = false; this.phase = new Phase(); this.fqDep = ""; this.fqArr = "";
     this.atc = new AtcPanel({ api: o.api, phase: this.phase, lang: () => (this.store.data.lang || "en"), onChange: () => this.push() }); this.s = this.blank(); }
-  blank() { return { running: false, sim: "", server: "", uploads: 0, failed: 0, raw: "", messages: [], atc: null, crash: null, phase: "", eta: -1, landFpm: null, offers: [] }; }
+  blank() { return { running: false, sim: "", server: "", uploads: 0, failed: 0, raw: "", messages: [], atc: null, crash: null, phase: "", eta: -1, arrNm: -1, landFpm: null, offers: [] }; }
   state() { return this.s; }
   fq() { return this.phase.phaseName === "air" ? (this.fqArr || this.fqDep) : (this.fqDep || this.fqArr); }
   push() {
@@ -77,7 +77,7 @@ class Flight {
     if (this.fqDep) pos.fq_dep = this.fqDep;
     if (this.fqArr) pos.fq_arr = this.fqArr;
     const ph = this.phase;
-    this.s.phase = ph.phaseName; this.s.eta = ph.etaMin; this.s.landFpm = ph.landingShown(now) ? ph.landFpm : null;
+    this.s.phase = ph.phaseName; this.s.arrNm = ph.arrNm; this.s.eta = ph.etaMin; this.s.landFpm = ph.landingShown(now) ? ph.landFpm : null;
     this.atc.onPhase(ph.phaseName);
     this.s.own = { lat: pos.latitude, lon: pos.longitude, hdg: pos.heading_true || 0, gs: pos.ground_speed || 0, vs: pos.vertical_speed_ft_min || 0, alt: pos.altitude_ft || 0, callsign: String(f.callsign || "").toUpperCase(), eta: ph.etaMin, fpm: ph.landingShown(now) ? ph.landFpm : null };
     this.s.offers = [ph.clearance && "clearance", ph.pushback && "pushback", ph.taxi && "taxi", ph.takeoff && "takeoff", ph.land && "land"].filter(Boolean);

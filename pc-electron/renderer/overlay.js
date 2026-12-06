@@ -80,8 +80,8 @@
   const tabsRow = h("div", { class: "tabs" }, tRadio, tFlight);
   const vPlan = h("button", { onclick: () => { view = "plan"; draw(); } }), vMini = h("button", { onclick: () => { view = "mini"; draw(); } });
   const segRow = h("div", { class: "tabs" }, vPlan, vMini);
-  const tel = h("div", { class: "tel" }), plan = h("div", { class: "plan" }), mini = h("iframe", { class: "mini" }), link = h("div", { class: "st" });
-  const flightPane = h("div", {}, segRow, tel, mini, plan);
+  const tel = h("div", { class: "tel" }), plan = h("div", { class: "plan" }), hero = h("div", { class: "hero" }), wptB = h("button", { class: "wpt", onclick: () => { wptOpen = !wptOpen; draw(); } }); let wptOpen = false, progMax = 0; const mini = h("iframe", { class: "mini" }), link = h("div", { class: "st" });
+  const flightPane = h("div", {}, segRow, hero, tel, mini, wptB, plan);
   let miniSrc = "";
   // compact: one column; enlarged: controls on the left, messages / ATIS on the right
   const arrange = () => {
@@ -217,9 +217,17 @@
     radioPane.style.display = tab === "radio" ? "" : "none"; flightPane.style.display = tab === "flight" ? "" : "none";
     if (tab === "flight") {
       const t = S.tel, p = S.plan || {}, c = (k, v) => [h("div", {}, h("i", {}, k), h("b", {}, v))];
-      tel.style.display = view === "plan" ? "" : "none"; plan.style.display = view === "plan" ? "" : "none";
+      tel.style.display = view === "plan" ? "" : "none"; hero.style.display = view === "plan" ? "" : "none"; wptB.style.display = view === "plan" ? "" : "none"; plan.style.display = view === "plan" && wptOpen ? "" : "none";
+      const f = S.flt || {}, air = f.phase === "air", eta = f.eta >= 0 && air ? f.eta : -1, nm = air && f.arrNm >= 0 ? f.arrNm : -1;
+      if (!air || nm < 0) progMax = 0; else if (nm > progMax) progMax = nm;
+      const fr = progMax > 5 ? Math.max(0, Math.min(1, 1 - nm / progMax)) : 0;
+      const z = new Date(Date.now() + eta * 60000), chips = [p.cruise ? "CRZ " + p.cruise : "", eta >= 0 ? "ETA " + String(z.getUTCHours()).padStart(2, "0") + ":" + String(z.getUTCMinutes()).padStart(2, "0") + "Z" : "", nm >= 0 ? Math.round(nm) + " nm" : ""].filter(Boolean).join("   ·   ");
+      const pgI = h("i"), pgE = h("em", {}, "✈"), pgEl = h("div", { class: "pg" }, pgI, pgE); pgI.style.width = Math.round(fr * 100) + "%"; pgE.style.left = Math.round(fr * 100) + "%";
+      hero.replaceChildren(h("div", { class: "hr" }, h("b", {}, p.dep || "----"), pgEl, h("b", {}, p.arr || "----")),
+        h("div", { class: "hs" }, h("span", {}, p.deprwy ? "RWY " + p.deprwy : ""), h("span", { class: "mid" }, eta >= 0 ? (eta >= 60 ? Math.floor(eta / 60) + "h" + String(eta % 60).padStart(2, "0") : eta + " min") : (S.tel ? (air ? "--" : T("ON GROUND", "NO SOLO")) : "--")), h("span", {}, p.arrrwy ? "RWY " + p.arrrwy : "")), chips ? h("div", { class: "hc" }, chips) : "");
+      wptB.textContent = "Waypoints " + (wptOpen ? "⌄" : "›");
       tel.replaceChildren(...(t ? [...c(T("ALTITUDE", "ALTITUDE"), Math.round(t.alt) + " ft"), ...c(T("HDG TRUE", "PROA VERD."), String(Math.round(t.hdg) % 360).padStart(3, "0") + "°"), ...c(T("GROUND SPEED", "VEL. SOLO"), Math.round(t.gs) + " kt"), ...c("V/S", Math.round(t.vs || 0) + " fpm"), h("div", { class: "pos" }, t.lat.toFixed(4) + "  " + t.lon.toFixed(4))] : [T("Waiting for the sim...", "Aguardando o simulador...")]));
-      plan.textContent = (p.dep || "----") + (p.deprwy ? " " + p.deprwy : "") + "  →  " + (p.arr || "----") + (p.arrrwy ? " " + p.arrrwy : "") + (p.cruise ? "\n" + T("Cruise ", "Cruzeiro ") + p.cruise : "") + (p.route ? "\n" + p.route : "");
+      plan.textContent = p.route || T("No route text yet. Import from SimBrief on the Pilot screen.", "Sem rota ainda. Importe do SimBrief na tela do Piloto.");
       const want = view === "mini" ? (S.mapUrl || "") : "about:blank";
       mini.style.display = view === "mini" ? "" : "none";
       if (want && want !== miniSrc && (view === "mini" || miniSrc)) { miniSrc = want; mini.src = want; }
