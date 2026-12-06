@@ -110,7 +110,11 @@ final class Overlay {
     private LinearLayout logCard, menuCard, freqBox, pRow;
     private TextView menuTitle, logChip;
     private boolean menuBuilt, logEmpty = true;
-    private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink;
+    private TextView evView, ctxView, noProc, msgHead, tAlt, tHdg, tGs, tVs, tPos, tPlan, tLink, hDep, hArr, hDepRwy, hArrRwy, hMid, hChips, wptHead;
+    private LinearLayout wptBox;
+    private Prog prog;
+    private boolean wptOpen;
+    private float progMax;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!expanded) return;
@@ -1342,7 +1346,7 @@ final class Overlay {
         }
         LinearLayout.LayoutParams pm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         pm.topMargin = dp(4);
-        flightCol.addView(planEdit, pm);
+        wptBox.addView(planEdit, pm);
         syncPlanFields();
     }
 
@@ -1586,7 +1590,7 @@ final class Overlay {
         TextView l = new TextView(ctx);
         l.setText(label); l.setTextSize(7); l.setTextColor(Ui.DIM); l.setTypeface(Typeface.DEFAULT_BOLD);
         TextView v = new TextView(ctx);
-        v.setTextSize(11); v.setTextColor(Ui.TXT); v.setTypeface(Typeface.DEFAULT_BOLD); v.setSingleLine(true);
+        v.setTextSize(16); v.setTextColor(Ui.TXT); v.setTypeface(Typeface.DEFAULT_BOLD); v.setSingleLine(true);
         c.addView(l); c.addView(v);
         row.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         return v;
@@ -1625,7 +1629,7 @@ final class Overlay {
         flightPane.addView(mini.view(), mmp);
 
         tPlan = new TextView(ctx);
-        tPlan.setTextSize(9); tPlan.setTextColor(Ui.TXT);
+        tPlan.setTextSize(11); tPlan.setTextColor(Ui.TXT);
         tPlan.setTextIsSelectable(false);
         tPlan.setPadding(dp(8), dp(6), dp(8), dp(6));
         tPlan.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
@@ -1643,11 +1647,27 @@ final class Overlay {
         flightCol = new LinearLayout(ctx);
         flightCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams cm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        flightCol.addView(card, cm);
+        flightCol.addView(buildHero(), cm);
+        LinearLayout.LayoutParams cm2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cm2.topMargin = dp(4);
+        flightCol.addView(card, cm2);
+        buildLoadCard();
+        wptHead = new TextView(ctx);
+        wptHead.setTextSize(11); wptHead.setTypeface(Typeface.DEFAULT_BOLD); wptHead.setTextColor(Ui.TXT);
+        wptHead.setPadding(dp(10), 0, dp(10), 0); wptHead.setGravity(Gravity.CENTER_VERTICAL);
+        wptHead.setBackground(Ui.ripple(ctx, Ui.FIELD, 0x44FFFFFF, 10));
+        wptHead.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { wptOpen = !wptOpen; endTyping(); updateFlight(); } });
+        LinearLayout.LayoutParams wh = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32));
+        wh.topMargin = dp(4);
+        flightCol.addView(wptHead, wh);
+        wptBox = new LinearLayout(ctx);
+        wptBox.setOrientation(LinearLayout.VERTICAL);
+        wptBox.setVisibility(View.GONE);
         LinearLayout.LayoutParams tm = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tm.topMargin = dp(4);
-        flightCol.addView(tPlan, tm);
-        buildLoadCard(); buildPlanEdit();
+        wptBox.addView(tPlan, tm);
+        buildPlanEdit();
+        flightCol.addView(wptBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         planScroll.addView(flightCol, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         flightPane.addView(planScroll, pp);
 
@@ -1671,6 +1691,103 @@ final class Overlay {
         flightPane.addView(seg, 0, mp2);
     }
 
+    /** Route progress line: departure dot, arrival dot, plane at the flown fraction. */
+    private final class Prog extends View {
+        float frac;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path pl = new Path();
+        Prog(android.content.Context c) { super(c); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), cy = getHeight() / 2f, m = dp(6);
+            float x0 = m, x1 = w - m, xp = x0 + (x1 - x0) * Math.max(0f, Math.min(1f, frac));
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2));
+            p.setColor(0xFF555A60); c.drawLine(xp, cy, x1, cy, p);
+            p.setColor(Ui.CYAN); c.drawLine(x0, cy, xp, cy, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.CYAN); c.drawCircle(x0, cy, dp(3), p);
+            p.setColor(0xFF8A9096); c.drawCircle(x1, cy, dp(3), p);
+            p.setColor(0xFFFFFFFF);
+            float s = dp(7);
+            pl.reset();
+            pl.moveTo(xp + s, cy); pl.lineTo(xp - s * 0.7f, cy - s * 0.8f); pl.lineTo(xp - s * 0.3f, cy); pl.lineTo(xp - s * 0.7f, cy + s * 0.8f); pl.close();
+            c.drawPath(pl, p);
+        }
+    }
+
+    private TextView ht(String txt, int sp, int color, boolean bold, int grav) {
+        TextView t = new TextView(ctx);
+        t.setText(txt); t.setTextSize(sp); t.setTextColor(color); t.setGravity(grav); t.setSingleLine(true);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    /** Clean flight summary: DEP -> ARR with progress, runways, cruise/ETE/ETA/distance. */
+    private LinearLayout buildHero() {
+        LinearLayout hero = new LinearLayout(ctx);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(10), dp(8), dp(10), dp(8));
+        hero.setBackground(Ui.shape(ctx, Ui.FIELD, Ui.STROKE, 10));
+        LinearLayout r = new LinearLayout(ctx);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        hDep = ht("----", 22, Ui.TXT, true, Gravity.LEFT);
+        hArr = ht("----", 22, Ui.TXT, true, Gravity.RIGHT);
+        prog = new Prog(ctx);
+        r.addView(hDep, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(0, dp(26), 1f);
+        pg.leftMargin = dp(8); pg.rightMargin = dp(8);
+        r.addView(prog, pg);
+        r.addView(hArr, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        hero.addView(r);
+        LinearLayout r2 = new LinearLayout(ctx);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        hDepRwy = ht("", 9, Ui.DIM, false, Gravity.LEFT);
+        hMid = ht("", 9, Ui.CYAN, true, Gravity.CENTER);
+        hArrRwy = ht("", 9, Ui.DIM, false, Gravity.RIGHT);
+        r2.addView(hDepRwy, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        r2.addView(hMid, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f));
+        r2.addView(hArrRwy, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hero.addView(r2);
+        hChips = ht("", 10, Ui.TXT, true, Gravity.CENTER);
+        hChips.setPadding(0, dp(6), 0, 0);
+        hero.addView(hChips);
+        return hero;
+    }
+
+    private void updateHero(String dep, String arr, String dr, String ar, String cr) {
+        hDep.setText(dep.isEmpty() ? "----" : dep);
+        hArr.setText(arr.isEmpty() ? "----" : arr);
+        hDepRwy.setText(dr.isEmpty() ? "" : "RWY " + dr);
+        hArrRwy.setText(ar.isEmpty() ? "" : "RWY " + ar);
+        if (!Phase.air || Phase.arrNm < 0) progMax = 0;
+        else if (Phase.arrNm > progMax) progMax = (float) Phase.arrNm;
+        prog.frac = progMax > 5 ? (float) (1.0 - Phase.arrNm / progMax) : (Phase.air ? 0f : 0f);
+        prog.invalidate();
+        StringBuilder m = new StringBuilder();
+        if (Phase.air && Phase.etaMin >= 0) {
+            int e = Phase.etaMin;
+            m.append(e >= 60 ? (e / 60) + "h" + String.format(java.util.Locale.US, "%02d", e % 60) : e + " min");
+        } else if (!PilotService.hasPos) m.append("--");
+        else m.append(Phase.air ? "--" : Api.t(ctx, "ON GROUND", "NO SOLO"));
+        hMid.setText(m.toString());
+        StringBuilder c = new StringBuilder();
+        if (!cr.isEmpty()) c.append(Api.t(ctx, "CRZ ", "CRZ ")).append(cr);
+        if (Phase.air && Phase.etaMin >= 0) {
+            java.util.Calendar cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            cal.add(java.util.Calendar.MINUTE, Phase.etaMin);
+            if (c.length() > 0) c.append("   \u00B7   ");
+            c.append("ETA ").append(String.format(java.util.Locale.US, "%02d:%02dZ", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE)));
+        }
+        if (Phase.air && Phase.arrNm >= 0) {
+            if (c.length() > 0) c.append("   \u00B7   ");
+            c.append(Math.round(Phase.arrNm)).append(" nm");
+        }
+        hChips.setText(c.toString());
+        hChips.setVisibility(c.length() == 0 ? View.GONE : View.VISIBLE);
+        wptHead.setText(Api.t(ctx, "Waypoints", "Waypoints") + (wptOpen ? "  \u2304" : "  \u203A"));
+        wptBox.setVisibility(wptOpen ? View.VISIBLE : View.GONE);
+    }
+
     private void updateFlight() {
         if (tAlt == null) return;
         boolean pt = "pt".equals(Api.uiLang(ctx));
@@ -1686,12 +1803,8 @@ final class Overlay {
         String dep = Api.field(ctx, "dep").trim().toUpperCase(), arr = Api.field(ctx, "arr").trim().toUpperCase();
         String dr = Api.field(ctx, "deprwy").trim().toUpperCase(), ar = Api.field(ctx, "arrrwy").trim().toUpperCase();
         String cr = Api.field(ctx, "cruise").trim(), rt = Api.field(ctx, "route").trim();
-        StringBuilder sb = new StringBuilder();
-        sb.append(dep.isEmpty() ? "----" : dep).append(dr.isEmpty() ? "" : " " + dr).append("  \u2192  ")
-                .append(arr.isEmpty() ? "----" : arr).append(ar.isEmpty() ? "" : " " + ar);
-        if (!cr.isEmpty()) sb.append("\n").append(Api.t(ctx, "Cruise ", "Cruzeiro ")).append(cr);
-        if (!rt.isEmpty()) sb.append("\n").append(rt);
-        tPlan.setText(sb.toString());
+        updateHero(dep, arr, dr, ar, cr);
+        tPlan.setText(rt.isEmpty() ? Api.t(ctx, "No route text yet. Import from SimBrief or type it below.", "Sem rota ainda. Importe do SimBrief ou digite abaixo.") : rt);
         if (!typing) syncPlanFields();
         updateLoadCard();
         tLink.setText("Sim: " + PilotService.simState + "  \u00B7  " + Api.t(ctx, "Server: ", "Servidor: ") + PilotService.serverState);
