@@ -56,7 +56,7 @@ const webUrl = what => {
 function ovState(s) {
   if (!s || !s.atc) return null;
   const f = store.data.flight || {}, o = s.own || {};
-  return { ...s.atc, tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") };
+  return { ...s.atc, flt: { phase: s.phase, eta: s.eta, arrNm: s.arrNm }, tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") };
 }
 let lastRunning = false;
 function onFlightState(s) {
