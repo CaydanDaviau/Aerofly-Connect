@@ -10,6 +10,14 @@ body{font:13px system-ui,sans-serif}
 #bar button,#bar .pill{pointer-events:auto;border:0;border-radius:18px;padding:8px 12px;background:rgba(20,24,30,.82);color:#fff;font:600 13px system-ui}
 #bar button.on{background:#1a73e8}
 #info{position:absolute;left:8px;bottom:22px;background:rgba(20,24,30,.82);color:#fff;border-radius:8px;padding:5px 9px;font:12px ui-monospace,monospace}
+#card{position:absolute;left:8px;right:8px;bottom:8px;max-width:560px;margin:0 auto;background:rgba(20,24,30,.94);color:#fff;border-radius:14px;padding:10px 14px 12px;font:13px system-ui,sans-serif;box-shadow:0 -2px 14px rgba(0,0,0,.35);transform:translateY(130%);transition:transform .22s ease;z-index:5}
+#card.on{transform:none}body.card #info{display:none}
+#card .ch{display:flex;align-items:flex-start;gap:8px}#card .cs{font:700 20px system-ui;letter-spacing:.02em}#card .md{color:#9aa4ae;font-size:12px;margin-top:1px}
+#card .x{margin-left:auto;border:0;background:rgba(255,255,255,.12);color:#fff;width:28px;height:28px;border-radius:50%;font:700 15px system-ui;cursor:pointer;flex:0 0 auto}
+#card .rt{display:flex;align-items:center;gap:10px;margin:8px 0 2px;font:700 22px system-ui}#card .rt i{flex:1;height:2px;background:#4a525a;position:relative;border-radius:1px}#card .rt i:after{content:'\2708';position:absolute;right:-2px;top:-11px;font-size:15px;font-style:normal;color:#4fe3d0}
+#card .gr{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 6px;margin-top:8px}#card .gr div{min-width:0}
+#card .gr small{display:block;color:#9aa4ae;font-size:10px;letter-spacing:.06em}#card .gr b{font:700 15px system-ui;white-space:nowrap}
+body.pip #card{display:none}
 body.pip #bar,body.pip #info,body.pip .maplibregl-ctrl-attrib{display:none!important}
 body.pip .maplibregl-popup-content{padding:4px 18px 4px 6px!important;font-size:9px!important;border-radius:6px}
 body.pip .maplibregl-popup-content div{font-size:9px!important;line-height:1.25!important}
@@ -24,6 +32,7 @@ body.pip .maplibregl-popup-close-button{font-size:13px;padding:0 4px;line-height
   <button id="bStyle">Map: Liberty (3D Buildings)</button>
   <button id="bPip" style="display:none">PiP</button>
 </div>
+<div id="card"></div>
 <div id="info">starting...</div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
@@ -360,7 +369,7 @@ window.setPip=function(on){document.body.classList.toggle('pip',!!on);apply3dIco
 
 var firstFix=true, failures=0, lastPush=0, paused=false;
 function applyTraffic(d){
-  failures=0;lastTraffic=d.aircraft||[];lastCrashes=d.crashes||[];
+  failures=0;lastTraffic=d.aircraft||[];lastCrashes=d.crashes||[];refreshCard();
   lastTraffic.forEach(function(a){
     if(a.virtual_tower)return;
     var id=a.icao_address||a.callsign;
@@ -418,7 +427,37 @@ map.on('click','planes',function(e){
   var f=e.features&&e.features[0];if(!f)return;
   var a=lastTraffic.filter(function(x){return String(x.icao_address||x.callsign)===f.properties.id})[0];if(!a)return;
   showPlanePopup(a,e.lngLat)});
+var cardEl=document.getElementById('card'),cardGet=null;
+function cell(k,v){return v===''||v==null?'':'<div><small>'+k+'</small><b>'+v+'</b></div>'}
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function hdgStr(v){v=Number(v);return isFinite(v)?String(Math.round(v)%360).padStart(3,'0')+'\u00b0':''}
+function renderCard(){
+  var a=cardGet&&cardGet();if(!a)return;
+  var dep=a.departure_airport||'----',arr=a.arrival_airport||'----';
+  var vs=Number(a.vertical_speed_ft_min);
+  cardEl.innerHTML='<div class="ch"><div><div class="cs">'+esc(a.callsign||a.icao_address)+(a.nick?' <span style="font-weight:600;color:#9aa4ae;font-size:14px">'+esc(a.nick)+'</span>':'')+esc(BAR(a.stripes)+STR(a.stars))+'</div><div class="md">'+esc(a.airplane_model||'')+'</div></div><button class="x" aria-label="Close">\u2715</button></div>'
+   +((a.departure_airport||a.arrival_airport)?'<div class="rt"><span>'+esc(dep)+'</span><i></i><span>'+esc(arr)+'</span></div>':'')
+   +'<div class="gr">'+cell('ALT',altStr(a.altitude_ft))+cell('GS',gsStr(a.ground_speed))+cell('V/S',isFinite(vs)&&a.vertical_speed_ft_min!=null?Math.round(vs)+' fpm':'')+cell('HDG',hdgStr(a.heading_true))
+   +(a.eta_min!=null&&Number(a.eta_min)>=0?cell('ETE',etaStr(a.eta_min))+cell('ETA',etaClock(a.eta_min)):'')+cell('SQUAWK',esc(a.assigned_squawk||''))+(a.landing_fpm!=null?cell('LANDING',fpmStr(a.landing_fpm)):'')+'</div>';
+  cardEl.querySelector('.x').onclick=function(){if(popup)popup.remove()};
+}
+function refreshCard(){if(cardGet&&cardEl.classList.contains('on'))renderCard()}
 function showPlanePopup(a,lngLat){
+  if(!document.body.classList.contains('pip')){
+    if(popup)popup.remove();
+    var pid=String(a.icao_address||a.callsign||''),self=!!a.self;
+    cardGet=function(){
+      if(self){var b=lastTraffic.filter(function(x){return x.self})[0]||a;
+        return own?Object.assign({},b,{callsign:own.callsign||b.callsign,altitude_ft:own.alt!=null?own.alt:b.altitude_ft,ground_speed:own.gs!=null&&isFinite(Number(own.gs))?own.gs:b.ground_speed,eta_min:own.eta!=null&&isFinite(Number(own.eta))&&own.eta>=0?own.eta:b.eta_min}):b}
+      return lastTraffic.filter(function(x){return String(x.icao_address||x.callsign)===pid})[0]||a};
+    renderCard();cardEl.classList.add('on');document.body.classList.add('card');
+    var me={remove:function(){if(popup!==me)return;popup=null;cardGet=null;cardEl.classList.remove('on');document.body.classList.remove('card');routeId=null;tapRoute=null;tapTaxi=null;showRoute();showTaxi()}};
+    popup=me;
+    routeId=null;tapRoute=null;tapTaxi=null;showRoute();showTaxi();
+    if(a.has_taxi&&!a.self){fetch(BASE+'/api/taxi?icao_address='+encodeURIComponent(pid),{headers:hdrs()}).then(function(r){return r.ok?r.json():null}).then(function(j){if(popup===me&&j){tapTaxi=j;showTaxi()}}).catch(function(){})}
+    if(a.has_route&&!a.self){routeId=pid;
+      fetch(BASE+'/api/route?icao_address='+encodeURIComponent(pid),{headers:hdrs()}).then(function(r){return r.ok?r.json():null}).then(function(j){if(routeId===pid&&j){tapRoute=j.points;showRoute()}}).catch(function(){})}
+    return}
   var box=document.createElement('div');box.style.cssText='font:12px system-ui,sans-serif;color:#111;line-height:1.45';
   var t=document.createElement('div');t.style.cssText='font:700 14px system-ui,sans-serif';t.textContent=(a.callsign||a.icao_address)+(a.nick?' \u00b7 '+a.nick:'')+BAR(a.stripes)+STR(a.stars);box.appendChild(t);
   row(box,'Aircraft:',a.airplane_model||'');
