@@ -480,6 +480,20 @@ public class MainActivity extends Activity {
             startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "logbook")); } });
         root.addView(lgc, Ui.lp(this, 14));
 
+        // friends (web page: requests, who is online, map follow)
+        LinearLayout frc = Ui.card(this);
+        frc.setOrientation(LinearLayout.HORIZONTAL);
+        frc.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout frt = new LinearLayout(this);
+        frt.setOrientation(LinearLayout.VERTICAL);
+        frt.addView(text(Api.t(this, "Friends", "Amigos"), 16, true));
+        frt.addView(dim(Api.t(this, "Add pilots by account name, see who is flying", "Adicione pilotos pelo nome da conta e veja quem está voando"), 12));
+        frc.addView(frt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        frc.addView(Ui.icon(this, Ui.ICON_CHEVRON, Ui.CYAN, 22), new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        frc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "friends")); } });
+        root.addView(frc, Ui.lp(this, 14));
+
         // rank progression
         LinearLayout rk = Ui.card(this);
         rk.addView(Ui.heading(this, Api.t(this, "Rank progression", "Progressão de nível")));

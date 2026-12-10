@@ -14,6 +14,7 @@ import TRAIN_HTML from "./train.js";
 import EVENTS_HTML from "./events.js";
 import REPLAY_HTML from "./replay.js";
 import LOGBOOK_HTML from "./logbook.js";
+import FRIENDS_HTML from "./friends.js";
 const ROUTE_MAX = 200;   // SimBrief route points kept per flight
 const TTL_MS = 60_000;
 const ASSIGN_TTL_MS = 12 * 3600_000;
@@ -219,6 +220,7 @@ TEST.routeToGo = routeToGo;
 
 // ---- Auto-ATC (basic clearances for pilots when no human controller covers the airport) ----
 // Newest released app versions: bump when a new APK / PC build is published; clients older than this show an update notice.
+const FR_MAX = 100, FR_PENDING_MAX = 30, FR_BLOCK_MAX = 100;   // friends: per account
 const LOG_MAX = 200, LOG_MERGE_MS = 60_000;   // logbook: newest flights kept per account; touchdown then airborne again within this = same flight (touch-and-go, bounce)
 const FLIGHT_MIN_AIR_S = 180;   // airborne at least 3 min, then touchdown (no crash) = flight completed
 const LATEST = { android: "1.4.1", pc: "2.4.1" };
@@ -394,6 +396,8 @@ export default {
       return new Response(TRAIN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/events" || url.pathname === "/events/")
       return new Response(EVENTS_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/friends" || url.pathname === "/friends/")
+      return new Response(FRIENDS_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/logbook" || url.pathname === "/logbook/")
       return new Response(LOGBOOK_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/replay" || url.pathname === "/replay/")
@@ -476,7 +480,7 @@ function cleanPoly(raw, lat, lon, pos) {
 const TOK_TTL_MS = 90 * 86_400_000;
 export class Hub {
   constructor(ctx) {
-    this.towers = new Map(); this.creds = new Map(); this.events = new Map(); this.etrk = new Map(); this.lbAct = new Map(); this.credOn = false; this.wx = new Map(); this.crashes = new Map(); this.ta = new Map(); this.tinfo = new Map(); this.ra = new Map(); this.sepV = new Map();
+    this.towers = new Map(); this.creds = new Map(); this.events = new Map(); this.etrk = new Map(); this.lbAct = new Map(); this.fr = new Map(); this.frRate = new Map(); this.credOn = false; this.wx = new Map(); this.crashes = new Map(); this.ta = new Map(); this.tinfo = new Map(); this.ra = new Map(); this.sepV = new Map();
     this.voiceStreams = new Map(); this.latestVoiceByPeer = new Map();
     this.prof = new Map(); this.accts = new Map(); this.toks = new Map(); this.loginFail = new Map(); this.regLog = new Map(); this.locks = new Map(); this.holderKey = new Map(); this.gwLast = new Map(); this.lastClaim = new Map(); this.clients = new Map(); this.msgs = new Map(); this.rwy = new Map(); this.rwyQ = new Map(); this.gfx = new Map(); this.apts = new Map(); this.bots = new Map(); this.botRwy = new Map(); this.botSeq = 0; this.botT = 0; this.botSaved = 0; this.tres = new Map(); this.stands = new Map(); this.violations = []; this.clips = new Map(); this.listeners = new Map(); this.msgSeq = 0; this.since = Date.now(); this.counts = {};
     ctx.blockConcurrencyWhile(async () => {
@@ -489,6 +493,7 @@ export class Hub {
       for (const [k, v] of await ctx.storage.list({ prefix: "acct:" })) this.accts.set(k.slice(5), v);
       for (const [k, v] of await ctx.storage.list({ prefix: "tok:" })) this.toks.set(k.slice(4), v);
       for (const [k, v] of await ctx.storage.list({ prefix: "ev:" })) this.events.set(k.slice(3), v);
+      for (const [k, v] of await ctx.storage.list({ prefix: "fr:" })) this.fr.set(k.slice(3), v);
       const bl = await ctx.storage.get("bots"); if (bl) { this.botSeq = bl.seq || 0; for (const b of bl.list || []) { b.G = (await ctx.storage.get("botg:" + b.id)) || null; this.bots.set(b.id, b); } }
     }); this.ctx = ctx; }
 
@@ -672,6 +677,68 @@ export class Hub {
   pkey(key) { const t = this.toks.get(key); return t ? "a:" + t.acct : key; }
   profPeek(key) { return this.prof.get(this.pkey(key)); }
   profGet(key) { key = this.pkey(key); let p = this.prof.get(key); if (!p) { p = { nick: "", flight_s: 0, atc_s: 0, flights: 0, saved: 0 }; this.prof.set(key, p); } if (!p.flights) p.flights = 0; for (const f of ["landings", "violations", "vpts", "timeouts", "gw", "ops", "app_s", "cviol", "pen", "vio", "dem", "lv_twr", "lv_app"]) if (!p[f]) p[f] = 0; if (!p.lvmig) { p.lvmig = 1; let og = 0; while (og < 2 && Object.keys(OLD_GRADE_REQ[og + 1]).every(k => (p[k] || 0) >= OLD_GRADE_REQ[og + 1][k])) og++; if (og >= 1) p.lv_twr = Math.max(p.lv_twr, TRAIN_LV); if (og >= 2) p.lv_app = Math.max(p.lv_app, TRAIN_LV); } const day = new Date().toISOString().slice(0, 10); if (p.pday !== day) { p.pday = day; p.pen = 0; p.vio = 0; p.warn = 0; } return p; }
+
+  // ---- Friends: between accounts (by account name). fr:<id> = { f: friends, in: requests received, out: requests sent, blk: blocked, hide: appear offline to friends } ----
+  frGet(id) { let r = this.fr.get(id); if (!r) { r = { f: [], in: [], out: [], blk: [], hide: false }; this.fr.set(id, r); } return r; }
+  frSave(id) { this.ctx.storage.put("fr:" + id, this.fr.get(id)); }
+  frName(id) { const a = this.accts.get(id); return a ? a.display : id; }
+  /** account ids that are friends of this key's account (empty for anonymous keys) */
+  friendSet(key) { const pk = this.pkey(key); if (!pk.startsWith("a:")) return null; const r = this.fr.get(pk.slice(2)); return r && r.f.length ? new Set(r.f) : null; }
+  frOnline(id) {
+    for (const [k, c] of this.clients) if (c.pos && this.pkey(k) === "a:" + id) return c;
+    return null;
+  }
+  async friendsApi(request, key, m, p) {
+    const pk = this.pkey(key); if (!pk.startsWith("a:")) return json({ error: "account_required" }, 401);
+    const me = pk.slice(2), r = this.frGet(me), now = Date.now();
+    const sub = p.slice("/api/friends".length).replace(/^\//, "");
+    const d = (m === "POST" || m === "PUT") ? await request.json().catch(() => ({})) : {};
+    const idOf = n => String(n ?? "").trim().toLowerCase();
+    const drop = (arr, x) => { const i = arr.indexOf(x); if (i >= 0) arr.splice(i, 1); return i >= 0; };
+    const view = () => ({
+      me: this.frName(me), hide: !!r.hide, max: FR_MAX,
+      friends: r.f.map(id => { const o = this.fr.get(id), c = o && o.hide ? null : this.frOnline(id), pl = c ? c.plan || {} : {};
+        return { name: this.frName(id), nick: (this.prof.get("a:" + id) || {}).nick || "", online: !!c, ...(c ? { callsign: normCallsign(pl.callsign ?? c.pos.callsign), model: c.pos.airplane_model || "", dep: pl.departure_airport || "", arr: pl.arrival_airport || "", phase: c.pos.phase || "", alt: Math.round(Number(c.pos.altitude_ft) || 0) } : {}) }; })
+        .sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name)),
+      incoming: r.in.map(id => this.frName(id)), outgoing: r.out.map(id => this.frName(id)), blocked: r.blk.map(id => this.frName(id)) });
+    if (m === "GET" && !sub) return json(view());
+    if (m === "PUT" && sub === "settings") { if (typeof d.hide === "boolean") { r.hide = d.hide; this.frSave(me); } return json(view()); }
+    if (m !== "POST") return json({ error: "not_found" }, 404);
+    const tid = idOf(d.name);
+    if (!/^[a-z0-9_.-]{3,20}$/.test(tid)) return json({ error: "bad_name" }, 400);
+    if (tid === me) return json({ error: "self" }, 400);
+    const other = () => this.frGet(tid);
+    if (sub === "request") {
+      if (!this.accts.has(tid)) return json({ error: "not_found" }, 404);
+      if (r.f.includes(tid)) return json({ error: "already_friends" }, 409);
+      if (r.blk.includes(tid)) return json({ error: "you_blocked" }, 409);
+      const L = (this.frRate.get(me) || []).filter(x => now - x < 3_600_000); if (L.length >= 20) return json({ error: "too_many_requests" }, 429); L.push(now); this.frRate.set(me, L);
+      const o = other();
+      if (o.blk.includes(me)) return json({ success: true, view: view() });   // blocked by them: looks like a normal request, nothing is delivered
+      if (r.in.includes(tid)) {   // they already asked me: becomes a friendship
+        if (r.f.length >= FR_MAX || o.f.length >= FR_MAX) return json({ error: "friend_limit" }, 409);
+        drop(r.in, tid); drop(o.out, me); r.f.push(tid); o.f.push(me); this.frSave(me); this.frSave(tid); return json({ success: true, accepted: true, view: view() });
+      }
+      if (r.out.includes(tid)) return json({ success: true, view: view() });
+      if (r.out.length >= FR_PENDING_MAX) return json({ error: "too_many_pending" }, 409);
+      if (o.in.length >= FR_PENDING_MAX) return json({ error: "they_have_too_many_requests" }, 409);
+      r.out.push(tid); o.in.push(me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() });
+    }
+    if (sub === "accept") {
+      if (!r.in.includes(tid)) return json({ error: "no_request" }, 404);
+      const o = other(); if (r.f.length >= FR_MAX || o.f.length >= FR_MAX) return json({ error: "friend_limit" }, 409);
+      drop(r.in, tid); drop(o.out, me); if (!r.f.includes(tid)) r.f.push(tid); if (!o.f.includes(me)) o.f.push(me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() });
+    }
+    if (sub === "decline") { const o = other(); drop(r.in, tid); drop(o.out, me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() }); }
+    if (sub === "cancel") { const o = other(); drop(r.out, tid); drop(o.in, me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() }); }
+    if (sub === "remove") { const o = other(); drop(r.f, tid); drop(o.f, me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() }); }
+    if (sub === "block") {
+      if (!r.blk.includes(tid)) { if (r.blk.length >= FR_BLOCK_MAX) return json({ error: "block_limit" }, 409); r.blk.push(tid); }
+      const o = other(); for (const a of [r.f, r.in, r.out]) drop(a, tid); for (const a of [o.f, o.in, o.out]) drop(a, me); this.frSave(me); this.frSave(tid); return json({ success: true, view: view() });
+    }
+    if (sub === "unblock") { drop(r.blk, tid); this.frSave(me); return json({ success: true, view: view() }); }
+    return json({ error: "not_found" }, 404);
+  }
 
   // ---- Logbook: one entry per completed flight of a signed-in account (log:<account>:<start ms, 13 digits>), newest LOG_MAX kept ----
   lbPrefix(key) { const pk = this.pkey(key); return pk.startsWith("a:") ? "log:" + pk.slice(2) + ":" : ""; }
@@ -1324,14 +1391,14 @@ export class Hub {
   }
 
   trafficList(key, lat, lon, rad, max, vm) {
-    let out = [];
+    let out = []; const fs = this.friendSet(key);
     for (const [ck, c] of this.clients) {
       const pos = c.pos;
       if (!pos || secOf(c) !== vm) continue;   // members and public never see each other
       const d = haversineMi(lat, lon, pos.latitude, pos.longitude);
       if (d <= rad) {
         const callsign = normCallsign(c.plan.callsign ?? pos.callsign);
-        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(c.bot ? (c.nick ? { nick: c.nick } : {}) : this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), ...procOf(c.plan), ...this.exitHint(pos), distance_miles: Math.round(d * 10) / 10 });
+        out.push({ ...pos, ...c.plan, callsign, ...towerFields(callsign), ...(fs && !c.bot && this.pkey(ck).startsWith("a:") && fs.has(this.pkey(ck).slice(2)) ? { friend: true } : {}), member: !!c.member, stars: this.starsFor(ck), stripes: this.stripesFor(ck), ...(c.bot ? (c.nick ? { nick: c.nick } : {}) : this.nickOf(ck) ? { nick: this.nickOf(ck) } : {}), has_route: !!c.route, has_taxi: !!(c.taxi && Date.now() < c.taxi.until), ...this.handFields(c), freq: c.pos.freq || "", assigned_squawk: c.assigned ? c.assigned.squawk : null, emergency: !!(c.emerg && Date.now() < c.emerg.until), no_clnc: !!(c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS), can_timeout: !!(c.lastViol && Date.now() - c.lastViol.at < TIMEOUT_VIOL_MS), clnc: c.viol && Date.now() - c.viol.at < VIOL_SHOW_MS ? c.viol.type : "", clr: this.clrOf(c, Date.now()), ...(ck === key ? { self: true } : {}), ...procOf(c.plan), ...this.exitHint(pos), distance_miles: Math.round(d * 10) / 10 });
       }
     }
     // one symbol per airport; its staffed roles are listed in `positions`
@@ -2307,6 +2374,7 @@ export class Hub {
       return json({ success: true, callsign: "ATC_" + name, position: pn.pos, airport: pn.apt, poly: !!t.poly });
     }
     if (p.startsWith("/api/account")) return this.accountApi(request, key, m, p);
+    if (p === "/api/friends" || p.startsWith("/api/friends/")) return this.friendsApi(request, key, m, p);
     if (p === "/api/logbook" || p.startsWith("/api/logbook/")) return this.logbookApi(request, key, m, p, url);
     if (p === "/api/training/result" && (m === "PUT" || m === "POST")) return this.trainResult(key, await request.json().catch(() => ({})), Date.now());
     if (p === "/api/profile") {

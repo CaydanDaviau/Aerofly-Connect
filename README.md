@@ -13,6 +13,7 @@ Built by Cayden with AI assistance ([Claude](https://claude.ai) by Anthropic). N
 - Automatic basic ATC when no human controller is online (clearances, runway sequencing, frequency handoffs), spoken with a radio voice
 - Traffic advisories, hard-landing crash timeout, flight info (ETA, landing rate)
 - Flight logbook for signed-in accounts: every completed flight saved automatically (route, air time, distance, landing rate), `/logbook` page and Profile screen
+- Friends between accounts (add by account name, requests, online status, friends shown in green on the map, Follow on the aircraft card), `/friends` page
 - English and Portuguese (BR)
 
 **Controllers (app or any browser, `/atc` page)**

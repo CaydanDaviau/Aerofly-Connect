@@ -14,6 +14,7 @@ body{font:13px system-ui,sans-serif}
 #card.on{transform:none}body.card #info{display:none}
 #card .ch{display:flex;align-items:flex-start;gap:8px}#card .cs{font:700 20px system-ui;letter-spacing:.02em}#card .md{color:#9aa4ae;font-size:12px;margin-top:1px}
 #card .x{margin-left:auto;border:0;background:rgba(255,255,255,.12);color:#fff;width:28px;height:28px;border-radius:50%;font:700 15px system-ui;cursor:pointer;flex:0 0 auto}
+#card .fw{margin-top:10px;width:100%;border:0;border-radius:10px;padding:9px;background:rgba(255,255,255,.12);color:#fff;font:600 14px system-ui;cursor:pointer}#card .fw.on{background:#1f8f5a}
 #card .rt{display:flex;align-items:center;gap:10px;margin:8px 0 2px;font:700 22px system-ui}#card .rt i{flex:1;height:2px;background:#4a525a;position:relative;border-radius:1px}#card .rt i:after{content:'\2708';position:absolute;right:-2px;top:-11px;font-size:15px;font-style:normal;color:#4fe3d0}
 #card .gr{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 6px;margin-top:8px}#card .gr div{min-width:0}
 #card .gr small{display:block;color:#9aa4ae;font-size:10px;letter-spacing:.06em}#card .gr b{font:700 15px system-ui;white-space:nowrap}
@@ -104,7 +105,7 @@ function addLayers(){
   if(!map.getLayer('routepts'))map.addLayer({id:'routepts',type:'symbol',source:'routepts',layout:{'text-field':['get','label'],'text-font':['Noto Sans Bold'],'text-size':['match',['get','s'],'n',14,11],'text-anchor':'top','text-offset':[0,.7],'text-optional':true},paint:{'text-color':['match',['get','s'],'p','#8a8190','n','#b0007f','#7a0f62'],'text-halo-color':'#fff','text-halo-width':1.6}});
   if(!map.getLayer('routedots'))map.addLayer({id:'routedots',type:'circle',source:'routepts',paint:{'circle-radius':['match',['get','s'],'n',5.5,3],'circle-color':['match',['get','s'],'p','#9a8fa0','#d61fb4'],'circle-stroke-color':'#fff','circle-stroke-width':1}},'routepts');
   if(!map.getLayer('towers'))map.addLayer({id:'towers',type:'symbol',source:'towers',layout:{'icon-image':'tower','icon-size':.7,'icon-allow-overlap':true,'text-field':['get','label'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[0,1.9],'text-anchor':'top','text-allow-overlap':true},paint:{'icon-color':['case',['==',['get','m'],1],'#d9a400','#c2189a'],'icon-halo-color':'#fff','icon-halo-width':1.2,'text-color':['case',['==',['get','m'],1],'#7a5a00','#7a0f62'],'text-halo-color':'#fff','text-halo-width':1.6}});
-  if(!map.getLayer('planes'))map.addLayer({id:'planes',type:'symbol',source:'planes',layout:{'icon-image':'plane','icon-size':.55,'icon-rotate':['get','h'],'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'text-field':['get','label'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[1.4,0],'text-anchor':'left','text-optional':true},paint:{'icon-color':['case',['==',['get','m'],1],'#7b3fe4','#e8710a'],'text-color':['case',['==',['get','m'],1],'#3d1b80','#7a3600'],'text-halo-color':'#fff','text-halo-width':1.6}});
+  if(!map.getLayer('planes'))map.addLayer({id:'planes',type:'symbol',source:'planes',layout:{'icon-image':'plane','icon-size':.55,'icon-rotate':['get','h'],'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'text-field':['get','label'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[1.4,0],'text-anchor':'left','text-optional':true},paint:{'icon-color':['case',['==',['get','f'],1],'#1faa59',['==',['get','m'],1],'#7b3fe4','#e8710a'],'text-color':['case',['==',['get','f'],1],'#0b5a30',['==',['get','m'],1],'#3d1b80','#7a3600'],'text-halo-color':'#fff','text-halo-width':1.6}});
   if(!map.getLayer('own'))map.addLayer({id:'own',type:'symbol',source:'ownsrc',layout:{'icon-image':'plane','icon-size':.65,'icon-rotate':['get','h'],'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'text-field':['get','label'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':[1.6,0],'text-anchor':'left','text-optional':true},paint:{'icon-color':'#1a73e8','text-color':'#0b3d91','text-halo-color':'#fff','text-halo-width':1.6}});
   var hl={'text-font':['Noto Sans Bold'],'text-size':12,'text-allow-overlap':true,'text-ignore-placement':true};
   var pt2={'text-color':'#0b3d91','text-halo-color':'#fff','text-halo-width':1.6};
@@ -313,7 +314,7 @@ function doRender(){
     var id=a.icao_address||a.callsign;
     if(a.virtual_tower){var cn=(a.positions||[]).filter(function(q){return q.claimed&&q.nick}).map(function(q){return q.pos+' '+q.nick});tw.push(pt(a.longitude,a.latitude,{label:(a.callsign||'TWR')+BAR(a.owner_stripes)+(cn.length?'\n'+cn.join(', '):''),m:(a.member||a.gold)?1:0}));return}
     if(a.self)return;
-    pl.push(pt(a.longitude,a.latitude,{label:(a.callsign||id)+(a.nick?' ('+a.nick+')':'')+BAR(a.stripes),h:Number(a.heading_true)||0,id:String(id),m:a.member?1:0}));
+    pl.push(pt(a.longitude,a.latitude,{label:(a.callsign||id)+(a.nick?' ('+a.nick+')':'')+BAR(a.stripes),h:Number(a.heading_true)||0,id:String(id),m:a.member?1:0,f:a.friend?1:0}));
     var sg=segs(id);if(sg.length)tr.push({type:'Feature',geometry:{type:'MultiLineString',coordinates:sg},properties:{c:a.member?'#7b3fe4':'#e8710a'}});
   });
   setSrc('planes',{type:'FeatureCollection',features:pl});
@@ -435,23 +436,31 @@ function renderCard(){
   var a=cardGet&&cardGet();if(!a)return;
   var dep=a.departure_airport||'----',arr=a.arrival_airport||'----';
   var vs=Number(a.vertical_speed_ft_min);
-  cardEl.innerHTML='<div class="ch"><div><div class="cs">'+esc(a.callsign||a.icao_address)+(a.nick?' <span style="font-weight:600;color:#9aa4ae;font-size:14px">'+esc(a.nick)+'</span>':'')+esc(BAR(a.stripes)+STR(a.stars))+'</div><div class="md">'+esc(a.airplane_model||'')+'</div></div><button class="x" aria-label="Close">\u2715</button></div>'
+  cardEl.innerHTML='<div class="ch"><div><div class="cs">'+(a.friend?'<span style="color:#5ce0a0;font-size:15px" title="Friend">\u2605</span> ':'')+esc(a.callsign||a.icao_address)+(a.nick?' <span style="font-weight:600;color:#9aa4ae;font-size:14px">'+esc(a.nick)+'</span>':'')+esc(BAR(a.stripes)+STR(a.stars))+'</div><div class="md">'+esc(a.airplane_model||'')+'</div></div><button class="x" aria-label="Close">\u2715</button></div>'
    +((a.departure_airport||a.arrival_airport)?'<div class="rt"><span>'+esc(dep)+'</span><i></i><span>'+esc(arr)+'</span></div>':'')
    +'<div class="gr">'+cell('ALT',altStr(a.altitude_ft))+cell('GS',gsStr(a.ground_speed))+cell('V/S',isFinite(vs)&&a.vertical_speed_ft_min!=null?Math.round(vs)+' fpm':'')+cell('HDG',hdgStr(a.heading_true))
    +(a.eta_min!=null&&Number(a.eta_min)>=0?cell('ETE',etaStr(a.eta_min))+cell('ETA',etaClock(a.eta_min)):'')+cell('SQUAWK',esc(a.assigned_squawk||''))+(a.landing_fpm!=null?cell('LANDING',fpmStr(a.landing_fpm)):'')+'</div>';
+  if(!a.self){var fb=document.createElement('button');fb.className='fw'+(trackId&&trackId===cardPid?' on':'');fb.textContent=trackId&&trackId===cardPid?'Following \u2713':'Follow';
+    fb.onclick=function(){if(trackId===cardPid){trackId=null}else{trackId=cardPid;setFollow(false);trackNow(a)}renderCard()};cardEl.appendChild(fb)}
   cardEl.querySelector('.x').onclick=function(){if(popup)popup.remove()};
 }
-function refreshCard(){if(cardGet&&cardEl.classList.contains('on'))renderCard()}
+var trackId=null,cardPid='',findDone=false;
+function trackNow(a){if(!a||!isFinite(Number(a.longitude))||!isFinite(Number(a.latitude)))return;map.easeTo({center:[Number(a.longitude),Number(a.latitude)],duration:900,essential:true})}
+function findOnce(){
+  var f=(P.get('find')||'').trim().toUpperCase();if(!f||findDone)return;
+  var a=lastTraffic.filter(function(x){return !x.self&&!x.virtual_tower&&String(x.callsign||'').toUpperCase()===f})[0];if(!a)return;
+  findDone=true;setFollow(false);map.easeTo({center:[Number(a.longitude),Number(a.latitude)],zoom:Math.max(map.getZoom(),8),duration:900,essential:true});showPlanePopup(a,{lng:a.longitude,lat:a.latitude})}
+function refreshCard(){findOnce();if(cardGet&&cardEl.classList.contains('on')){renderCard();if(trackId&&trackId===cardPid)trackNow(cardGet())}}
 function showPlanePopup(a,lngLat){
   if(!document.body.classList.contains('pip')){
     if(popup)popup.remove();
-    var pid=String(a.icao_address||a.callsign||''),self=!!a.self;
+    var pid=String(a.icao_address||a.callsign||''),self=!!a.self;cardPid=pid;if(trackId&&trackId!==pid)trackId=null;
     cardGet=function(){
       if(self){var b=lastTraffic.filter(function(x){return x.self})[0]||a;
         return own?Object.assign({},b,{callsign:own.callsign||b.callsign,altitude_ft:own.alt!=null?own.alt:b.altitude_ft,ground_speed:own.gs!=null&&isFinite(Number(own.gs))?own.gs:b.ground_speed,eta_min:own.eta!=null&&isFinite(Number(own.eta))&&own.eta>=0?own.eta:b.eta_min}):b}
       return lastTraffic.filter(function(x){return String(x.icao_address||x.callsign)===pid})[0]||a};
     renderCard();cardEl.classList.add('on');document.body.classList.add('card');
-    var me={remove:function(){if(popup!==me)return;popup=null;cardGet=null;cardEl.classList.remove('on');document.body.classList.remove('card');routeId=null;tapRoute=null;tapTaxi=null;showRoute();showTaxi()}};
+    var me={remove:function(){if(popup!==me)return;popup=null;cardGet=null;trackId=null;cardEl.classList.remove('on');document.body.classList.remove('card');routeId=null;tapRoute=null;tapTaxi=null;showRoute();showTaxi()}};
     popup=me;
     routeId=null;tapRoute=null;tapTaxi=null;showRoute();showTaxi();
     if(a.has_taxi&&!a.self){fetch(BASE+'/api/taxi?icao_address='+encodeURIComponent(pid),{headers:hdrs()}).then(function(r){return r.ok?r.json():null}).then(function(j){if(popup===me&&j){tapTaxi=j;showTaxi()}}).catch(function(){})}

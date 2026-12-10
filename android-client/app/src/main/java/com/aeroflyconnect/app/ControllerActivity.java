@@ -17,8 +17,9 @@ public class ControllerActivity extends Activity {
     private WebView web;
     private View err;
     private boolean failed;
-    private boolean train, events, logbook;
+    private boolean train, events, logbook, friends;
     private String url() {
+        if (friends) return BuildConfig.SERVER_URL + "/friends?key=" + Api.key(this) + "&lang=" + Api.uiLang(this);
         if (logbook) return BuildConfig.SERVER_URL + "/logbook?key=" + Api.key(this) + "&lang=" + Api.uiLang(this);
         if (events) return BuildConfig.SERVER_URL + "/events?key=" + Api.key(this) + "&lang=" + Api.uiLang(this);
         if (train) return BuildConfig.SERVER_URL + "/train?key=" + Api.key(this) + "&lang=" + Api.uiLang(this);
@@ -30,7 +31,8 @@ public class ControllerActivity extends Activity {
         super.onCreate(b);
         events = "events".equals(getIntent().getStringExtra("page"));
         logbook = "logbook".equals(getIntent().getStringExtra("page"));
-        train = events || logbook || "train".equals(getIntent().getStringExtra("page"));   // no radio, no controller extras for /events either
+        friends = "friends".equals(getIntent().getStringExtra("page"));
+        train = events || logbook || friends || "train".equals(getIntent().getStringExtra("page"));   // no radio, no controller extras for /events either
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
