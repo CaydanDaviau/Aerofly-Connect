@@ -13,6 +13,7 @@ import PLAYERS_HTML from "./players.js";
 import TRAIN_HTML from "./train.js";
 import EVENTS_HTML from "./events.js";
 import REPLAY_HTML from "./replay.js";
+import LOGBOOK_HTML from "./logbook.js";
 const ROUTE_MAX = 200;   // SimBrief route points kept per flight
 const TTL_MS = 60_000;
 const ASSIGN_TTL_MS = 12 * 3600_000;
@@ -218,6 +219,7 @@ TEST.routeToGo = routeToGo;
 
 // ---- Auto-ATC (basic clearances for pilots when no human controller covers the airport) ----
 // Newest released app versions: bump when a new APK / PC build is published; clients older than this show an update notice.
+const LOG_MAX = 200, LOG_MERGE_MS = 60_000;   // logbook: newest flights kept per account; touchdown then airborne again within this = same flight (touch-and-go, bounce)
 const FLIGHT_MIN_AIR_S = 180;   // airborne at least 3 min, then touchdown (no crash) = flight completed
 const LATEST = { android: "1.4.1", pc: "2.4.1" };
 const REQ_TYPES = ["clearance", "pushback", "taxi", "takeoff", "land", "climb", "descent", "mayday", "mayday_cancel"];
@@ -392,6 +394,8 @@ export default {
       return new Response(TRAIN_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/events" || url.pathname === "/events/")
       return new Response(EVENTS_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+    if (url.pathname === "/logbook" || url.pathname === "/logbook/")
+      return new Response(LOGBOOK_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/replay" || url.pathname === "/replay/")
       return new Response(REPLAY_HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
     if (url.pathname === "/players" || url.pathname === "/players/")
@@ -472,7 +476,7 @@ function cleanPoly(raw, lat, lon, pos) {
 const TOK_TTL_MS = 90 * 86_400_000;
 export class Hub {
   constructor(ctx) {
-    this.towers = new Map(); this.creds = new Map(); this.events = new Map(); this.etrk = new Map(); this.credOn = false; this.wx = new Map(); this.crashes = new Map(); this.ta = new Map(); this.tinfo = new Map(); this.ra = new Map(); this.sepV = new Map();
+    this.towers = new Map(); this.creds = new Map(); this.events = new Map(); this.etrk = new Map(); this.lbAct = new Map(); this.credOn = false; this.wx = new Map(); this.crashes = new Map(); this.ta = new Map(); this.tinfo = new Map(); this.ra = new Map(); this.sepV = new Map();
     this.voiceStreams = new Map(); this.latestVoiceByPeer = new Map();
     this.prof = new Map(); this.accts = new Map(); this.toks = new Map(); this.loginFail = new Map(); this.regLog = new Map(); this.locks = new Map(); this.holderKey = new Map(); this.gwLast = new Map(); this.lastClaim = new Map(); this.clients = new Map(); this.msgs = new Map(); this.rwy = new Map(); this.rwyQ = new Map(); this.gfx = new Map(); this.apts = new Map(); this.bots = new Map(); this.botRwy = new Map(); this.botSeq = 0; this.botT = 0; this.botSaved = 0; this.tres = new Map(); this.stands = new Map(); this.violations = []; this.clips = new Map(); this.listeners = new Map(); this.msgSeq = 0; this.since = Date.now(); this.counts = {};
     ctx.blockConcurrencyWhile(async () => {
@@ -668,6 +672,79 @@ export class Hub {
   pkey(key) { const t = this.toks.get(key); return t ? "a:" + t.acct : key; }
   profPeek(key) { return this.prof.get(this.pkey(key)); }
   profGet(key) { key = this.pkey(key); let p = this.prof.get(key); if (!p) { p = { nick: "", flight_s: 0, atc_s: 0, flights: 0, saved: 0 }; this.prof.set(key, p); } if (!p.flights) p.flights = 0; for (const f of ["landings", "violations", "vpts", "timeouts", "gw", "ops", "app_s", "cviol", "pen", "vio", "dem", "lv_twr", "lv_app"]) if (!p[f]) p[f] = 0; if (!p.lvmig) { p.lvmig = 1; let og = 0; while (og < 2 && Object.keys(OLD_GRADE_REQ[og + 1]).every(k => (p[k] || 0) >= OLD_GRADE_REQ[og + 1][k])) og++; if (og >= 1) p.lv_twr = Math.max(p.lv_twr, TRAIN_LV); if (og >= 2) p.lv_app = Math.max(p.lv_app, TRAIN_LV); } const day = new Date().toISOString().slice(0, 10); if (p.pday !== day) { p.pday = day; p.pen = 0; p.vio = 0; p.warn = 0; } return p; }
+
+  // ---- Logbook: one entry per completed flight of a signed-in account (log:<account>:<start ms, 13 digits>), newest LOG_MAX kept ----
+  lbPrefix(key) { const pk = this.pkey(key); return pk.startsWith("a:") ? "log:" + pk.slice(2) + ":" : ""; }
+  /** Called for every position (before c.pos is replaced). Starts a flight on liftoff, saves it at touchdown, merges touch-and-gos. */
+  lbTrack(key, c, pos, now) {
+    const pre = this.lbPrefix(key); if (!pre) return;
+    const air = pos.phase === "air", was = !!(c.pos && c.pos.phase === "air");
+    let a = this.lbAct.get(key);
+    if (a && !a.done && now - a.seen > 300_000) { this.lbAct.delete(key); a = null; }   // disconnected in the air: that flight is dropped
+    if (a) a.seen = now;
+    const la = Number(pos.latitude), lo = Number(pos.longitude), ok = Number.isFinite(la) && Number.isFinite(lo);
+    if (a && a.done && !air && Number.isFinite(Number(pos.landing_fpm)) && a.e.fpm == null && now - a.done < LOG_MERGE_MS) {   // landing rate often arrives a moment after the phase change
+      a.e.fpm = Math.round(Number(pos.landing_fpm)); this.lbSave(pre, a.e);
+    }
+    if (air) {
+      if (a && a.done && now - a.done < LOG_MERGE_MS) { a.done = 0; a.e.tg = (a.e.tg || 0) + 1; a.e.fpm = null; a.e.arr_a = ""; a.e.crash = false; a.last = null; }   // touch-and-go: same flight continues
+      else if (!a || a.done) {
+        const pf = this.profGet(key), esl = this.evSlotOf(key, now), pl = c.plan || {};
+        a = { done: 0, seen: now, last: null, viol0: pf.violations || 0, e: { id: now, cs: normCallsign(pl.callsign || pos.callsign || ""), model: pos.airplane_model || "", dep: up(pl.departure_airport || ""), arr: up(pl.arrival_airport || ""),
+          dep_a: up((c.pos && c.pos.rwy_apt) || ""), arr_a: "", dep_rwy: (c.pos && c.pos.on_rwy) || "", arr_rwy: "", off: now, on: now, air_s: 0, nm: 0, max_alt: 0, max_gs: 0, fpm: null, tg: 0, viol: 0, crash: false, ev: esl ? esl.id || "" : "", p0: ok ? [+la.toFixed(4), +lo.toFixed(4)] : null, p1: null } };
+        this.lbAct.set(key, a);
+      }
+      const e = a.e;
+      if (a.last && c.seen) {
+        const gap = Math.min(now - c.seen, 10_000) / 1000; e.air_s += gap;
+        if (ok && a.last.la != null) { const d = haversineMi(a.last.la, a.last.lo, la, lo) * 0.868976; if (d < 40) e.nm += d; }
+      }
+      a.last = { la: ok ? la : null, lo: ok ? lo : null };
+      e.max_alt = Math.max(e.max_alt, Math.round(Number(pos.altitude_ft) || 0)); e.max_gs = Math.max(e.max_gs, Math.round(Number(pos.ground_speed) || 0));
+      if (!e.dep_a && was === false && c.pos && c.pos.rwy_apt) e.dep_a = up(c.pos.rwy_apt);
+      if (!e.dep_rwy && c.pos && c.pos.on_rwy) e.dep_rwy = String(c.pos.on_rwy);
+    } else if (a && !a.done && was) {   // touchdown (or crash): finish the entry
+      const e = a.e, fpm = Number(pos.landing_fpm);
+      e.on = now; e.nm = +e.nm.toFixed(1); e.air_s = Math.round(e.air_s);
+      if (ok) e.p1 = [+la.toFixed(4), +lo.toFixed(4)];
+      e.arr_a = up(pos.rwy_apt || ""); e.arr_rwy = String(pos.on_rwy || pos.rwy_on || "");
+      e.fpm = Number.isFinite(fpm) ? Math.round(fpm) : null; e.crash = Number.isFinite(fpm) && fpm <= HARD_LANDING_FPM;
+      e.viol = Math.max(0, (this.profGet(key).violations || 0) - a.viol0);
+      if (e.air_s >= FLIGHT_MIN_AIR_S || e.crash) { a.done = now; this.lbSave(pre, e); } else this.lbAct.delete(key);
+    }
+  }
+  lbSave(pre, e) {
+    const o = { ...e, nm: +Number(e.nm).toFixed(1), air_s: Math.round(e.air_s), on: e.on };
+    this.ctx.storage.put(pre + String(e.id).padStart(13, "0"), o);
+    if (!this.lbTrim) this.lbTrim = new Map();
+    const t = this.lbTrim.get(pre) || 0; if (Date.now() - t < 60_000) return;
+    this.lbTrim.set(pre, Date.now());
+    this.ctx.storage.list({ prefix: pre }).then(m => { const ks = [...m.keys()].sort().reverse(); if (ks.length > LOG_MAX) this.ctx.storage.delete(ks.slice(LOG_MAX)); }).catch(() => {});
+  }
+  async logbookApi(request, key, m, p, url) {
+    const pre = this.lbPrefix(key);
+    if (!pre) return json({ account: false, entries: [], total: 0, stats: null });
+    const id = p.slice("/api/logbook".length).replace(/^\//, "");
+    if (id) {
+      const k = pre + id.padStart(13, "0");
+      if (m === "DELETE") { await this.ctx.storage.delete(k); return json({ success: true }); }
+      const e = await this.ctx.storage.get(k);
+      return e ? json({ entry: e }) : json({ error: "not_found" }, 404);
+    }
+    if (m === "DELETE") { if (url.searchParams.get("all") !== "1") return json({ error: "all=1 required" }, 400); const ks = [...(await this.ctx.storage.list({ prefix: pre })).keys()]; for (let i = 0; i < ks.length; i += 100) await this.ctx.storage.delete(ks.slice(i, i + 100)); return json({ success: true, deleted: ks.length }); }
+    if (m !== "GET") return json({ error: "method" }, 405);
+    const all = [...(await this.ctx.storage.list({ prefix: pre })).values()].sort((x, y) => y.id - x.id);
+    const lim = Math.max(1, Math.min(100, parseInt(url.searchParams.get("limit") || "50", 10) || 50)), before = parseInt(url.searchParams.get("before") || "0", 10) || 0;
+    const rest = before ? all.filter(e => e.id < before) : all, entries = rest.slice(0, lim);
+    const ok = all.filter(e => !e.crash), fp = ok.filter(e => e.fpm != null).map(e => e.fpm), apts = new Set(), ac = {};
+    for (const e of all) { for (const a of [e.dep_a || e.dep, e.arr_a || e.arr]) if (a) apts.add(a); if (e.model) ac[e.model] = (ac[e.model] || 0) + 1; }
+    const top = Object.entries(ac).sort((a, b) => b[1] - a[1])[0];
+    const pf = this.profGet(key);
+    return json({ account: true, entries, more: rest.length > lim, total: all.length, max: LOG_MAX,
+      stats: { flights: all.length, air_s: all.reduce((s, e) => s + (e.air_s || 0), 0), nm: Math.round(all.reduce((s, e) => s + (e.nm || 0), 0)), crashes: all.length - ok.length, airports: apts.size,
+        best_fpm: fp.length ? fp.reduce((b, x) => Math.abs(x) < Math.abs(b) ? x : b) : null, avg_fpm: fp.length ? Math.round(fp.reduce((s, x) => s + x, 0) / fp.length) : null, top_model: top ? top[0] : "" },
+      profile: { flight_s: Math.round(pf.flight_s || 0), flights: pf.flights || 0, landings: pf.landings || 0 } });
+  }
   /** Event replay: a point every 10 s for signed-up pilots while their event runs; one storage key per pilot (evt:<event>:<account>). */
   async evTrack(key, pos, callsign, now) {
     const pk = this.pkey(key); if (!pk.startsWith("a:")) return;
@@ -2230,6 +2307,7 @@ export class Hub {
       return json({ success: true, callsign: "ATC_" + name, position: pn.pos, airport: pn.apt, poly: !!t.poly });
     }
     if (p.startsWith("/api/account")) return this.accountApi(request, key, m, p);
+    if (p === "/api/logbook" || p.startsWith("/api/logbook/")) return this.logbookApi(request, key, m, p, url);
     if (p === "/api/training/result" && (m === "PUT" || m === "POST")) return this.trainResult(key, await request.json().catch(() => ({})), Date.now());
     if (p === "/api/profile") {
       const pr = this.profGet(key);
@@ -2651,6 +2729,7 @@ export class Hub {
         if ((c.airS || 0) >= FLIGHT_MIN_AIR_S) { pf.flights += 1; this.evCredit(key, "flights", 1, Date.now()); this.repAdd(key, REP.flight, Date.now()); }
         c.airS = 0; pf.saved = Date.now(); this.ctx.storage.put("prof:" + this.pkey(key), pf);
       }
+      this.lbTrack(key, c, pos, Date.now());
       await this.evTrack(key, pos, normCallsign(c.plan.callsign), Date.now());
       c.pos = pos; c.seen = Date.now(); c.member = request.headers.get("X-Member") === "1"; c.sec = reqSec(request);
       if (pos.phase === "air" && c.taxi) c.taxi = null;

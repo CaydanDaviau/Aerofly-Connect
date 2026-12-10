@@ -466,6 +466,20 @@ public class MainActivity extends Activity {
         r2.addView(statCard(Ui.ICON_PLANE, 0xFFB48CFF, Api.t(this, "Landings", "Pousos"), lands, Api.t(this, "Touchdowns", "Toques")), pw(false));
         root.addView(r2, Ui.lp(this, 14));
 
+        // flight logbook (web page: every completed flight of the signed-in account)
+        LinearLayout lgc = Ui.card(this);
+        lgc.setOrientation(LinearLayout.HORIZONTAL);
+        lgc.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout lgt = new LinearLayout(this);
+        lgt.setOrientation(LinearLayout.VERTICAL);
+        lgt.addView(text(Api.t(this, "Flight logbook", "Diário de voo"), 16, true));
+        lgt.addView(dim(Api.t(this, "Every flight saved after you land (account needed)", "Todo voo salvo após o pouso (precisa de conta)"), 12));
+        lgc.addView(lgt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        lgc.addView(Ui.icon(this, Ui.ICON_CHEVRON, Ui.CYAN, 22), new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+        lgc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            startActivity(new Intent(MainActivity.this, ControllerActivity.class).putExtra("page", "logbook")); } });
+        root.addView(lgc, Ui.lp(this, 14));
+
         // rank progression
         LinearLayout rk = Ui.card(this);
         rk.addView(Ui.heading(this, Api.t(this, "Rank progression", "Progressão de nível")));
