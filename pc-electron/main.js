@@ -31,12 +31,12 @@ function sendOv(s) {
   if (!ov || ov.isDestroyed()) return;
   if (!s || !s.atc) { ov.webContents.send("overlay:state", null); return; }
   const f = store.data.flight || {}, o = s.own || {};
-  ov.webContents.send("overlay:state", { ...s.atc, flt: { phase: s.phase, eta: s.eta, arrNm: s.arrNm }, tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") });
+  ov.webContents.send("overlay:state", { ...s.atc, flt: { phase: s.phase, eta: s.eta, arrNm: s.arrNm }, ui: store.data.uiLang || store.data.lang || "en", tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") });
 }
 // ---- map and controller radar in their own windows (or the browser, Settings switch) ----
 function webUrl(what) {
   const c = store.data;
-  return SERVER + (what === "map" ? "/map" : what === "train" ? "/train" : what === "events" ? "/events" : "/atc") + "?key=" + encodeURIComponent(effKey(c)) + "&mode=" + (c.mode === "casual" ? "casual" : "expert") + (c.group ? "&group=" + encodeURIComponent(c.group) : "") + (c.lang ? "&lang=" + c.lang : "");
+  return SERVER + (what === "map" ? "/map" : what === "train" ? "/train" : what === "events" ? "/events" : "/atc") + "?key=" + encodeURIComponent(effKey(c)) + "&mode=" + (c.mode === "casual" ? "casual" : "expert") + (c.group ? "&group=" + encodeURIComponent(c.group) : "") + ((c.uiLang || c.lang) ? "&lang=" + (c.uiLang || c.lang) : "");
 }
 const isSmall = w => { const b = w.getBounds(); return b.width < 420 && b.height < 420; };
 function openWeb(what) {

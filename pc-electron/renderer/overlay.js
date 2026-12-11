@@ -3,7 +3,8 @@
   let voiceOn = true; try { voiceOn = localStorage.getItem("afc_voice") !== "0"; } catch (e) {}
   let ptt = null, lastVoice = null, actx = null, rxs = {}, hint = { text: "", until: 0 };
   let S = null, open = false, autoExp = false, lastPend = "", lastAlert = "", collapseT = null, atisOpen = false, atisWhich = "", atisT = null, holdT = null, held = false, tab = "radio", view = "mini", hideTabs = false, big = false;
-  const T = (en, pt) => (S && S.lang === "pt" ? pt : en);
+  const UI = () => (S && (S.ui || S.lang)) || "en";
+  const T = (en, pt) => (UI() === "pt" ? pt : (window.I18N && I18N[UI()] && I18N[UI()][en]) || en);
   function h(tag, a, ...kids) {
     const e = document.createElement(tag);
     for (const k in a || {}) { if (k === "class") e.className = a[k]; else if (k.startsWith("on")) e.addEventListener(k.slice(2), a[k]); else if (a[k] !== false && a[k] != null) e.setAttribute(k, a[k] === true ? "" : a[k]); }
@@ -190,7 +191,7 @@
     more.textContent = S.more ? "+" + S.more + T(" more", " mais") : "";
     bU.textContent = T("Unable", "Impossível");
     // phase buttons: shown only when they fit (like Android); hidden grid when ATIS open
-    for (const k in reqs) { const on = S.offers.includes(k); reqs[k].textContent = reqs[k].dataset[S.lang === "pt" ? "pt" : "en"]; reqs[k].disabled = !on; reqs[k].style.display = on ? "" : "none"; }
+    for (const k in reqs) { const on = S.offers.includes(k); reqs[k].textContent = T(reqs[k].dataset.en, reqs[k].dataset.pt); reqs[k].disabled = !on; reqs[k].style.display = on ? "" : "none"; }
     const rwyOn = S.offers.includes("takeoff") || S.offers.includes("land");
     bRwy.textContent = S.offers.includes("land") ? T("Landing", "Pouso") : T("Take off", "Decolagem"); bRwy.disabled = !rwyOn; bRwy.style.display = rwyOn ? "" : "none";
     grid.style.display = !atisOpen && S.offers.length ? "" : "none";

@@ -16,6 +16,12 @@ fs.writeFileSync(out + "/app.js", patch(R + "/app.js", [
 fs.writeFileSync(out + "/app.css", patch(R + "/app.css", [["../assets/", "assets/"]]));
 for (const f of ["overlay.js", "overlay.css"]) fs.copyFileSync(R + "/" + f, out + "/" + f);
 fs.copyFileSync("../pc-electron/core/voice.js", out + "/voice.js");
+{ // translations: the iOS build removes " (opens in your browser)" from some English texts, so the matching keys lose it too
+  const w = {}; new Function("window", fs.readFileSync(R + "/i18n.js", "utf8"))(w);
+  const cut = { es: " (se abre en el navegador)", de: " (öffnet im Browser)" };
+  for (const l in w.I18N) for (const k of Object.keys(w.I18N[l])) if (k.includes(" (opens in your browser)")) w.I18N[l][k.replace(" (opens in your browser)", "")] = w.I18N[l][k].replace(cut[l], "");
+  fs.writeFileSync(out + "/i18n.js", "window.I18N=" + JSON.stringify(w.I18N) + ";");
+}
 for (const f of fs.readdirSync("www-src")) fs.copyFileSync("www-src/" + f, out + "/" + f);
 for (const f of ["bg_start.jpg", "bg_pilot.jpg", "bg_settings.png", "logo.png"]) fs.copyFileSync("../pc-electron/assets/" + f, out + "/assets/" + f);
 console.log("www built");

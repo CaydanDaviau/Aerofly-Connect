@@ -14,6 +14,7 @@ Built by Cayden with AI assistance ([Claude](https://claude.ai) by Anthropic). N
 - Traffic advisories, hard-landing crash timeout, flight info (ETA, landing rate)
 - Flight logbook for signed-in accounts: every completed flight saved automatically (route, air time, distance, landing rate), `/logbook` page and Profile screen
 - Friends between accounts (add by account name, requests, online status, friends shown in green on the map, Follow on the aircraft card), `/friends` page
+- App text in English, Portuguese, Spanish and German (Android, PC, iOS and the pilot web pages); translations live in `i18n/` (`python3 i18n/tool.py check` lists untranslated strings). The ATC voice and phraseology stay English / Portuguese
 - English and Portuguese (BR)
 
 **Controllers (app or any browser, `/atc` page)**

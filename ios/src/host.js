@@ -50,13 +50,13 @@ let flight = null, stateCbs = [], ovCbs = [], voiceCbs = [], latest = "";
 const hdr = (k, extra) => { const c = store.data, h = { "X-API-Key": k || effKey(c), "X-Mode": c.mode === "casual" ? "casual" : "expert", ...(extra || {}) }; if (c.group) h["X-Group"] = c.group; return h; };
 const webUrl = what => {
   const c = store.data, p = { map: "/map", train: "/train", events: "/events", atc: "/atc" }[what] || "/atc";
-  return SERVER + p + "?key=" + encodeURIComponent(effKey(c)) + "&mode=" + (c.mode === "casual" ? "casual" : "expert") + (c.group ? "&group=" + encodeURIComponent(c.group) : "") + (c.lang ? "&lang=" + c.lang : "");
+  return SERVER + p + "?key=" + encodeURIComponent(effKey(c)) + "&mode=" + (c.mode === "casual" ? "casual" : "expert") + (c.group ? "&group=" + encodeURIComponent(c.group) : "") + ((c.uiLang || c.lang) ? "&lang=" + (c.uiLang || c.lang) : "");
 };
 
 function ovState(s) {
   if (!s || !s.atc) return null;
   const f = store.data.flight || {}, o = s.own || {};
-  return { ...s.atc, flt: { phase: s.phase, eta: s.eta, arrNm: s.arrNm }, tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") };
+  return { ...s.atc, flt: { phase: s.phase, eta: s.eta, arrNm: s.arrNm }, ui: store.data.uiLang || store.data.lang || "en", tel: s.own ? { alt: o.alt, hdg: o.hdg, gs: o.gs, vs: o.vs, lat: o.lat, lon: o.lon } : null, plan: { dep: f.dep, arr: f.arr, deprwy: f.deprwy, arrrwy: f.arrrwy, cruise: f.cruise, route: f.route }, mapUrl: webUrl("map") };
 }
 let lastRunning = false;
 function onFlightState(s) {

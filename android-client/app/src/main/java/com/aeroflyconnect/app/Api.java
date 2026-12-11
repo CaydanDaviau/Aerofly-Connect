@@ -83,15 +83,16 @@ final class Api {
     }
 
     private static String deviceLang() {
-        return java.util.Locale.getDefault().getLanguage().equals("pt") ? "pt" : "en";
+        String l = java.util.Locale.getDefault().getLanguage();
+        return l.equals("pt") || l.equals("es") || l.equals("de") ? l : "en";
     }
 
-    /** App UI language: "en" or "pt" (Português BR). Defaults to the device language. */
+    /** App UI language: "en", "pt" (Português BR), "es" or "de". Defaults to the device language. */
     static String uiLang(Context c) { return prefs(c).getString("ui_lang", deviceLang()); }
     static void setUiLang(Context c, String l) { prefs(c).edit().putString("ui_lang", l).apply(); }
 
     /** Language of the spoken ATC messages: "en" or "pt". */
-    static String voiceLang(Context c) { return prefs(c).getString("voice_lang", deviceLang()); }
+    static String voiceLang(Context c) { return prefs(c).getString("voice_lang", deviceLang().equals("pt") ? "pt" : "en"); }   // the voice only exists in en / pt
     static void setVoiceLang(Context c, String l) { prefs(c).edit().putString("voice_lang", l).apply(); }
 
     /** Speak ATC messages (on by default). */
@@ -143,7 +144,11 @@ final class Api {
     static void setVolCtl(Context c, int v) { prefs(c).edit().putInt("vol_ctl", v).apply(); }
 
     /** Picks the English or Portuguese text according to the app UI language. */
-    static String t(Context c, String en, String pt) { return uiLang(c).equals("pt") ? pt : en; }
+    static String t(Context c, String en, String pt) {
+        String l = uiLang(c);
+        if (l.equals("pt")) return pt;
+        return l.equals("es") || l.equals("de") ? I18n.tr(c, l, en) : en;
+    }
 
     /** HTTP status code and (small) response body. */
     static final class Resp {

@@ -1169,8 +1169,11 @@ public class MainActivity extends Activity {
         }
     }
 
+    // the voice (ATC phraseology) only exists in English and Portuguese; the app text also has Spanish and German
     private static final String[] LANG_CODES = {"en", "pt"};
     private static final String[] LANG_NAMES = {"English", "Português BR"};
+    private static final String[] UI_LANG_CODES = {"en", "pt", "es", "de"};
+    private static final String[] UI_LANG_NAMES = {"English", "Português BR", "Español", "Deutsch"};
 
     private View langRow(String label, String current, final boolean ui) {
         LinearLayout row = new LinearLayout(this);
@@ -1179,11 +1182,14 @@ public class MainActivity extends Activity {
         row.addView(l);
         Spinner sp = new Spinner(this);
         Ui.spinner(this, sp);
-        sp.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, LANG_NAMES));
-        sp.setSelection(current.equals("pt") ? 1 : 0);
+        final String[] codes = ui ? UI_LANG_CODES : LANG_CODES;
+        sp.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, ui ? UI_LANG_NAMES : LANG_NAMES));
+        int sel = 0;
+        for (int i = 0; i < codes.length; i++) if (codes[i].equals(current)) sel = i;
+        sp.setSelection(sel);
         sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                String code = LANG_CODES[pos];
+                String code = codes[pos];
                 if (ui) {
                     if (code.equals(Api.uiLang(MainActivity.this))) return;
                     Api.setUiLang(MainActivity.this, code);

@@ -19,7 +19,7 @@ html,body{margin:0;height:100%;background:#00414B;color:#E8F6F5;font:13px system
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 var $=function(i){return document.getElementById(i)},qs=new URLSearchParams(location.search),BASE=location.origin;
-var pt=(qs.get('lang')||'en').slice(0,2)==='pt';
+var I18N=/*I18N:web*/{},lang=(function(){var l=String(qs.get('lang')||'en').slice(0,2);return l==='pt'||l==='es'||l==='de'?l:'en'})(),pt=lang==='pt',L=function(e,p){return lang==='pt'?p:(I18N[lang]&&I18N[lang][e])||e};
 var COL=['#ff9f1c','#2ec4b6','#e71d36','#9b5de5','#00bbf9','#f15bb5','#80ed99','#fee440'];
 var data=null,tr=[],t0=0,t1=0,cur=0,playing=false,last=0,mapReady=false,map;
 function ZT(sec){var d=new Date((data.start/1000+sec)*1000);return d.toISOString().slice(11,19)+'Z'}
@@ -67,10 +67,10 @@ function start(){
   });
 }
 fetch(BASE+'/api/events/replay?id='+encodeURIComponent(qs.get('id')||''),{headers:{'X-API-Key':qs.get('key')||'web'}}).then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})}).then(function(r){
-  if(r.s!==200){$('msg').textContent=r.j.error==='no_replay'?(pt?'Sem dados de replay para este evento.':'No replay data for this event.'):'HTTP '+r.s;return}
+  if(r.s!==200){$('msg').textContent=r.j.error==='no_replay'?(L('No replay data for this event.','Sem dados de replay para este evento.')):'HTTP '+r.s;return}
   data=r.j;$('msg').style.display='none';$('ttl').textContent=data.title;
   tr=data.tracks.map(function(p,i){p.col=COL[i%COL.length];return p}).filter(function(p){return p.pts.length>1});
-  if(!tr.length){$('msg').style.display='';$('msg').textContent=pt?'Sem dados de replay para este evento.':'No replay data for this event.';return}
+  if(!tr.length){$('msg').style.display='';$('msg').textContent=L('No replay data for this event.','Sem dados de replay para este evento.');return}
   tr.forEach(function(p){var a=p.pts[0][0],b=p.pts[p.pts.length-1][0];if(!t0||a<t0)t0=a;if(b>t1)t1=b});
   cur=t0;$('sl').min=t0;$('sl').max=t1;$('sl').value=t0;start();requestAnimationFrame(loop);
 }).catch(function(e){$('msg').textContent='Error: '+e});

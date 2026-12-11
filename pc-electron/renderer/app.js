@@ -1,8 +1,10 @@
 (async function () {
   const root = document.getElementById("app");
   let cfg = await window.afc.cfg();
-  let lang = cfg.lang || (/^pt/i.test(cfg.locale || navigator.language) ? "pt" : "en");
-  const t = (en, pt) => (lang === "pt" ? pt : en);
+  let lang = cfg.lang || (/^pt/i.test(cfg.locale || navigator.language) ? "pt" : "en");   // ATC / voice language: en or pt
+  const loc = String(cfg.locale || navigator.language || "").slice(0, 2).toLowerCase();
+  let ui = cfg.uiLang || (["pt", "es", "de"].includes(loc) ? loc : lang);   // app text: en, pt, es or de
+  const t = (en, pt) => (ui === "pt" ? pt : (window.I18N && I18N[ui] && I18N[ui][en]) || en);
   let st = (await window.afc.state()) || { running: false };
   let screen = "start", tick = null, healthT = null, statusEls = null;
 
@@ -205,7 +207,7 @@
         seg(cfg.simSource, [["udp", t("Aerofly on this PC", "Aerofly neste PC")], ["tcp", t("Aerofly on another device", "Aerofly em outro dispositivo")]], v => { cfg.simSource = v; window.afc.set({ simSource: v }); render(); }),
         simNote, ipBox),
       card("Aerofly Connect ATC Network", grp, h("div", { class: "note" }, t("Posted in the Discord server. Members only see each other. Leave empty for the public section.", "Publicado no servidor do Discord. Membros só veem uns aos outros. Deixe vazio para a seção pública."))),
-      card(t("Language", "Idioma"), seg(lang, [["en", "English"], ["pt", "Português (BR)"]], v => { lang = v; cfg.lang = v; window.afc.set({ lang: v }); render(); })),
+      card(t("Language", "Idioma"), seg(ui, [["en", "English"], ["pt", "Português (BR)"], ["es", "Español"], ["de", "Deutsch"]], v => { ui = v; lang = v === "pt" ? "pt" : "en"; cfg.uiLang = v; cfg.lang = lang; window.afc.set({ uiLang: v, lang }); render(); })),
       card(t("Auto ATC", "ATC automático"), h("div", { class: "sw" }, h("span", {}, t("Automatic ATC when no controller is online", "ATC automático quando não há controlador online")), h("input", { type: "checkbox", checked: cfg.autoAtc !== false, onchange: e => { cfg.autoAtc = e.target.checked; window.afc.set({ autoAtc: cfg.autoAtc }); } })), h("div", { class: "note" }, t("Off: no automatic clearances or messages. A human controller still works normally. Takes effect within a few seconds.", "Desligado: sem autorizações ou mensagens automáticas. Um controlador humano continua normal. Vale em poucos segundos."))),
       card(t("ATC overlay", "Overlay do ATC"), h("div", { class: "sw" }, h("span", {}, t("Show the ATC window over the sim while flying", "Mostrar a janela do ATC sobre o simulador durante o voo")), h("input", { type: "checkbox", checked: cfg.overlay !== false, onchange: e => { cfg.overlay = e.target.checked; window.afc.set({ overlay: cfg.overlay }); } })), h("div", { class: "note" }, t("Takes effect at the next Start. Works over windowed or borderless sims.", "Vale a partir do próximo Início. Funciona sobre simuladores em janela ou sem borda."))),
       card(t("Map and radar", "Mapa e radar"), h("div", { class: "sw" }, h("span", {}, t("Open them in the browser instead of an app window", "Abrir no navegador em vez de uma janela do app")), h("input", { type: "checkbox", checked: !!cfg.browser, onchange: e => { cfg.browser = e.target.checked; window.afc.set({ browser: cfg.browser }); } })), h("div", { class: "note" }, t("Use this if the map window stays blank on your system.", "Use se a janela do mapa ficar em branco no seu sistema."))),
