@@ -9,6 +9,7 @@ const { stepFreq } = require("./core/atc");
 const { TcpLink, UdpLink } = require("./core/sim");
 const simbrief = require("./core/simbrief");
 
+if (process.platform === "linux") app.commandLine.appendSwitch("enable-transparent-visuals");   // round overlay button
 if (!app.requestSingleInstanceLock()) app.quit();
 let win, store, flight, mapWin = null, ctlWin = null, mapBig = { width: 900, height: 700 }, ov = null, ovDrag = null, ovTyping = false;
 

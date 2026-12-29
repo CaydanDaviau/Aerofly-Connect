@@ -18,10 +18,12 @@
   },
   "build": {
     "appId": "com.aeroflyconnect.pc",
+    "publish": null,
     "productName": "AFConnectPC",
     "directories": { "output": "dist" },
     "files": ["main.js", "preload.js", "overlay-preload.js", "web-preload.js", "core/**", "renderer/**", "assets/**"],
     "win": { "target": "portable", "icon": "assets/icon.png", "artifactName": "AFConnectPC.exe" },
-    "portable": { "artifactName": "AFConnectPC.exe" }
+    "portable": { "artifactName": "AFConnectPC.exe" },
+    "linux": { "target": "AppImage", "icon": "assets/icon.png", "artifactName": "AFConnectPC.AppImage", "category": "Game" }
   }
 }
