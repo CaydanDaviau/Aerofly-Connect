@@ -98,18 +98,23 @@ class UdpLink:
 
 
 def api(method, path, body, key, timeout=6):
-    req = urllib.request.Request(SERVER + path, method=method, headers={"X-API-Key": key, "Content-Type": "application/json"},
+    req = urllib.request.Request(SERVER + path, method=method, headers={"X-API-Key": key, "Content-Type": "application/json",
+                                          "User-Agent": "AeroflyConnect-PC/" + VERSION},
                                  data=None if body is None else json.dumps(body).encode())
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", "replace").strip()
         try:
-            return e.code, json.loads(e.read() or b"{}")
-        except Exception:
-            return e.code, {}
-    except Exception:
-        return 0, {}
+            j = json.loads(text)
+            if isinstance(j, dict):
+                return e.code, j
+        except ValueError:
+            pass
+        return e.code, {"error": " ".join(text.split())[:160]}
+    except Exception as e:
+        return 0, {"error": type(e).__name__ + ": " + str(e)}
 
 
 class Flight(threading.Thread):
@@ -148,7 +153,7 @@ class Flight(threading.Thread):
                         self.msg = "ATC: " + str(m.get("text", ""))
                     self.on_status("FLYING  ALT %d ft  GS %d kt  uploads %d" % (p["altitude_ft"], p["ground_speed"], self.uploads), self.msg)
                 else:
-                    self.on_status("Server error (%s), retrying..." % c, self.msg)
+                    self.on_status("Server error (%s) %s, retrying..." % (c, r.get("error", "")), self.msg)
             time.sleep(3)
         api("DELETE", "/api/position", None, self.key)
 
