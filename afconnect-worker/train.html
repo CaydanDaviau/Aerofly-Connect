@@ -102,7 +102,7 @@ $('bStart').onclick=function(){
   loadRows().then(function(rows){RW=rows;try{ap=E.buildAirport(cfg.apt,rows)}catch(e){$('rwStatus').textContent=L('No runway data for ','Sem dados de pista para ')+cfg.apt;return}
     begin()}).catch(function(){$('rwStatus').textContent=L('Runway data unavailable (needs internet once). ','Dados de pista indisponíveis (precisa de internet uma vez). ')})};
 function begin(){
-  S=E.createSim({airport:ap,role:cfg.role,lang:LANG});sel=0;sid=Math.random().toString(36).slice(2,12);sent=false;hdgSel={};$('log').innerHTML='';acc=0;
+  S=E.createSim({airport:ap,role:cfg.role,lang:LANG});sel=0;sid=Math.random().toString(36).slice(2,12);sent=false;hdgSel={};draft={};$('log').innerHTML='';acc=0;
   $('setup').classList.add('hide');$('result').classList.add('hide');
   var r=cfg.role==='app'?50:15;$('range').value=String(r);px=0;py=0;resize();setRange(r);
   $('hdr').textContent=ap.icao+' · '+(cfg.role==='app'?L('Approach','Aproximação'):L('Tower','Torre'))+' · ARR '+S.landEnd.id+' · DEP '+S.depEnd.id+' · '+L('wind ','vento ')+String(S.wind.dir||360).padStart(3,'0')+'/'+S.wind.spd;
@@ -192,20 +192,29 @@ cv.addEventListener('wheel',function(e){e.preventDefault();nmpp=Math.max(.002,Ma
 
 /* ---------- UI (strips + command panel) ---------- */
 var STN={hold:L('HOLD','ESPERA'),lineup:L('LINED UP','ALINHADO'),roll:L('ROLL','CORRIDA'),rollout:L('ROLLOUT','PISTA'),final:L('FINAL','FINAL'),air:L('AIR','AR')};
+// The panel is redrawn about once a second: keep what the controller typed or picked per aircraft, and never redraw under a pressed mouse button or an open menu.
+var draft={},hold=0;
+function setDraft(id,f,v){(draft[id]=draft[id]||{})[f]=v}
+function noteDraft(e){var t=e.target;if(/^(av|sv|fx|rw)$/.test(t.id))setDraft(sel,t.id,t.value);if(e.type==='change'&&t.tagName==='SELECT')hold=0}
+$('panel').addEventListener('input',noteDraft);$('panel').addEventListener('change',noteDraft);
+// Safari can leave out pointerdown after a dropdown was used, so listen to mousedown as well.
+['pointerdown','mousedown'].forEach(function(n){window.addEventListener(n,function(e){var t=e.target;hold=t.closest&&t.closest('#panel,#strips')?Date.now()+(t.tagName==='SELECT'?15000:3000):0},true)});
+['pointerup','mouseup'].forEach(function(n){window.addEventListener(n,function(e){if(e.target.tagName!=='SELECT')setTimeout(function(){hold=0},0)},true)});
+window.addEventListener('pointercancel',function(){hold=0},true);
 function ui(){
-  if(!S)return;var kids=$('panel').querySelectorAll('input,select');var foc=document.activeElement&&$('panel').contains(document.activeElement);
+  if(!S||Date.now()<hold)return;var ae=document.activeElement,foc=ae&&$('panel').contains(ae)&&/^(INPUT|SELECT)$/.test(ae.tagName);
   $('stat').textContent=L('Score ','Pts ')+Math.round(S.score)+' · '+L('Done ','Feitas ')+S.handled+' · '+L('Lv ','Nv ')+S.level+' · '+mmss(S.t)+' · '+'✖'.repeat(S.strikes)+'·'.repeat(Math.max(0,6-S.strikes));
   var list=S.ac.slice().sort(function(a,b){return(b.id===sel)-(a.id===sel)||(a.state==='final'?-1:0)-(b.state==='final'?-1:0)||Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y)});
   $('strips').innerHTML=list.map(function(a){return'<div class="st '+(a.kind==='dep'?'dep ':'')+(a.id===sel?'sel':'')+'" data-id="'+a.id+'"><span class="cs">'+a.cs+'</span><span>'+a.type+'</span><span>'+(a.state==='hold'||a.state==='lineup'||a.state==='roll'?'':altStr(a.alt)+' '+Math.round(a.spd))+'</span><span class="s">'+(a.kind==='arr'?'ARR':'DEP')+' '+STN[a.state]+'</span></div>'}).join('')||'<div style="color:var(--dim)">'+L('No traffic yet','Sem tráfego ainda')+'</div>';
   if(foc)return;panel()}
-$('strips').addEventListener('click',function(e){var t=e.target.closest('.st');if(t){sel=Number(t.dataset.id);lastPanel=0;ui();draw()}});
+$('strips').addEventListener('click',function(e){var t=e.target.closest('.st');if(t){hold=0;sel=Number(t.dataset.id);lastPanel=0;ui();draw()}});
 function panel(){
-  var a=S.find(sel),P=$('panel');if(!a){P.innerHTML='<div style="color:var(--dim)">'+L('Tap an aircraft on the radar or in the list.','Toque numa aeronave no radar ou na lista.')+'</div>';return}
+  var a=S.find(sel),P=$('panel');if(!a){P.dataset.c='';P.innerHTML='<div style="color:var(--dim)">'+L('Tap an aircraft on the radar or in the list.','Toque numa aeronave no radar ou na lista.')+'</div>';return}
   var gnd=a.state==='hold'||a.state==='lineup'||a.state==='roll'||a.state==='rollout',hs=hdgSel[a.id];if(hs==null)hs=Math.round(mag(a.hdg)/5)*5||360;hdgSel[a.id]=hs;
-  var h='<h3>'+a.cs+' · '+a.type+' · '+(a.kind==='arr'?'ARR':'DEP')+' '+STN[a.state]+'</h3>';
-  if(!gnd)h+='<div>HDG '+String(Math.round(mag(a.hdg))).padStart(3,'0')+' · '+altStr(a.alt)+(a.state!=='final'&&Math.abs(a.tgtAlt-a.alt)>100?' → '+altStr(a.tgtAlt):'')+' · '+Math.round(a.spd)+' kt'+(a.ex?' · '+L('exit ','saída ')+a.ex.name:'')+'</div>';
+  var h='',top='<h3>'+a.cs+' · '+a.type+' · '+(a.kind==='arr'?'ARR':'DEP')+' '+STN[a.state]+'</h3>';
+  if(!gnd)top+='<div>HDG '+String(Math.round(mag(a.hdg))).padStart(3,'0')+' · '+altStr(a.alt)+(a.state!=='final'&&Math.abs(a.tgtAlt-a.alt)>100?' → '+altStr(a.tgtAlt):'')+' · '+Math.round(a.spd)+' kt'+(a.ex?' · '+L('exit ','saída ')+a.ex.name:'')+'</div>';
   if(!gnd){
-    h+='<div class="row"><button data-h="-10">‹10</button><button data-h="-5">‹5</button><input id="hv" value="'+String(hs).padStart(3,'0')+'" inputmode="numeric"><button data-h="5">5›</button><button data-h="10">10›</button><button data-t="L">'+L('Left','Esq')+'</button><button data-t="F" class="go">'+L('Fly hdg','Voar proa')+'</button><button data-t="R">'+L('Right','Dir')+'</button></div>';
+    h+='<div class="row"><button data-h="-10">‹10</button><button data-h="-5">‹5</button><input id="hv" value="" inputmode="numeric"><button data-h="5">5›</button><button data-h="10">10›</button><button data-t="L">'+L('Left','Esq')+'</button><button data-t="F" class="go">'+L('Fly hdg','Voar proa')+'</button><button data-t="R">'+L('Right','Dir')+'</button></div>';
     if(a.state!=='final')h+='<div class="row"><input id="av" placeholder="FL/ft" value="" style="width:78px"><button data-a="alt">'+L('Alt','Alt')+'</button><input id="sv" placeholder="kt" style="width:60px"><button data-a="spd">'+L('Speed','Vel')+'</button></div>';
     else h+='<div class="row"><input id="sv" placeholder="kt" style="width:60px"><button data-a="spd">'+L('Speed','Vel')+'</button></div>';
     if(a.state!=='final')h+='<div class="row"><select id="fx">'+S.fixes.map(function(f){return'<option>'+f.name+'</option>'}).join('')+'</select><button data-a="direct">'+L('Direct','Direto')+'</button></div>';
@@ -216,16 +225,22 @@ function panel(){
   if(a.state==='final')h+='<button data-a="goaround" class="warn">'+L('Go around','Arremeter')+'</button>';
   if(a.state==='hold')h+='<button data-a="lineup" class="go">'+L('Line up & wait','Alinhar e aguardar')+'</button>';
   if(a.state==='lineup')h+='<button data-a="takeoff" class="go">'+L('Cleared for takeoff','Autorizado decolagem')+'</button>';
-  h+='</div>';P.innerHTML=h}
+  h+='</div>';
+  // same controls as before: refresh only the text on top, so buttons and menus are never replaced under the mouse
+  if(P.firstChild&&P.dataset.c===a.id+h)P.firstChild.innerHTML=top;
+  else{P.innerHTML='<div>'+top+'</div>'+h;P.dataset.c=a.id+h}
+  if($('hv')&&document.activeElement!==$('hv'))$('hv').value=String(hs).padStart(3,'0');
+  var dr=draft[a.id]||{};for(var f in dr){var el=$(f);if(el)el.value=dr[f]}}
 $('panel').addEventListener('click',function(e){var b=e.target.closest('button');if(!b||!S)return;var a=S.find(sel);if(!a)return;var hv=$('hv');
   if(b.dataset.h){var v=(Number(hv.value)||hdgSel[a.id])+Number(b.dataset.h);v=((v-1+360)%360)+1;hdgSel[a.id]=v;hv.value=String(v).padStart(3,'0');draw();return}
   if(b.dataset.t){var d=Number(hv.value);if(!(d>=1&&d<=360)){toast(L('Heading 1-360','Proa 1-360'));return}hdgSel[a.id]=d;res(S.cmd(a.id,{type:'hdg',deg:d,dir:b.dataset.t==='F'?null:b.dataset.t}));return}
-  var k=b.dataset.a;if(k==='alt'){var ft=E.parseAlt($('av').value);if(!isFinite(ft)){toast(L('Altitude: FL100 or 3000','Altitude: FL100 ou 3000'));return}res(S.cmd(a.id,{type:'alt',ft:ft}))}
-  else if(k==='spd'){res(S.cmd(a.id,{type:'spd',kt:Number($('sv').value)}))}
+  var k=b.dataset.a;if(k==='alt'){var ft=E.parseAlt($('av').value);if(!isFinite(ft)){toast(L('Altitude: FL100 or 3000','Altitude: FL100 ou 3000'));return}sent1(a,'av',S.cmd(a.id,{type:'alt',ft:ft}))}
+  else if(k==='spd'){sent1(a,'sv',S.cmd(a.id,{type:'spd',kt:Number($('sv').value)}))}
   else if(k==='direct')res(S.cmd(a.id,{type:'direct',fix:$('fx').value}));
   else if(k==='ils')res(S.cmd(a.id,{type:'ils',rwy:$('rw').value}));
   else if(k)res(S.cmd(a.id,{type:k}));});
-function res(r){if(!r.ok)toast(r.err);events();lastPanel=0;ui();draw()}
+function sent1(a,f,r){if(r.ok){setDraft(a.id,f,'');if($(f))$(f).value=''}res(r)}
+function res(r){hold=0;if(!r.ok)toast(r.err);events();lastPanel=0;ui();draw()}
 $('panel').addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.id==='hv')$('panel').querySelector('[data-t=F]').click()});
 $('panel').innerHTML='';
 })();
